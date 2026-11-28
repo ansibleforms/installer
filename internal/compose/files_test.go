@@ -200,17 +200,22 @@ func TestCopyLocal(t *testing.T) {
 // TestPrepareCompose checks the images pinned to the version (or to AF_APP_IMAGE and
 // AF_RTE_IMAGE) and the containers named after the instance.
 func TestPrepareCompose(t *testing.T) {
-	in := "    image: ghcr.io/ansibleforms/ansibleforms:7\n    image: ghcr.io/ansibleforms/ansibleforms-rte-full:7\n    container_name: af_app\n"
+	in := "    image: ghcr.io/ansibleforms/ansibleforms:7\n    image: ghcr.io/ansibleforms/ansibleforms-rte-runner:7\n" +
+		"      - RTE_IMAGE=ghcr.io/ansibleforms/ansibleforms-rte-full:7\n    container_name: af_app\n"
 	t.Setenv("AF_APP_IMAGE", "")
 	t.Setenv("AF_RTE_IMAGE", "")
+	t.Setenv("AF_RUNNER_IMAGE", "")
 	got := PrepareCompose(in, "7.3.0", "lab")
-	if !strings.Contains(got, "ansibleforms:7.3.0") || !strings.Contains(got, "rte-full:7.3.0") || !strings.Contains(got, "container_name: lab_app") {
+	if !strings.Contains(got, "ansibleforms:7.3.0") || !strings.Contains(got, "rte-full:7.3.0") || !strings.Contains(got, "rte-runner:7.3.0") ||
+		!strings.Contains(got, "container_name: lab_app") || RunnerImage("7.3.0") != "ghcr.io/ansibleforms/ansibleforms-rte-runner:7.3.0" {
 		t.Errorf("pinned %s", got)
 	}
 	t.Setenv("AF_APP_IMAGE", "local/app:dev")
 	t.Setenv("AF_RTE_IMAGE", "local/rte:dev")
+	t.Setenv("AF_RUNNER_IMAGE", "local/runner:dev")
 	got = PrepareCompose(in, "7.3.0", "af")
-	if !strings.Contains(got, "local/app:dev") || !strings.Contains(got, "local/rte:dev") || RteImage("7.3.0") != "local/rte:dev" {
+	if !strings.Contains(got, "local/app:dev") || !strings.Contains(got, "RTE_IMAGE=local/rte:dev") || !strings.Contains(got, "image: local/runner:dev") ||
+		RteImage("7.3.0") != "local/rte:dev" || RunnerImage("7.3.0") != "local/runner:dev" {
 		t.Errorf("overridden %s", got)
 	}
 }

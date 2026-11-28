@@ -194,8 +194,13 @@ func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo
 	undo.Compose = string(old)
 
 	if st.Role == RoleRunner {
-		content := strings.NewReplacer("{{IMAGE}}", RteImage(to), "{{NAME}}", st.Name).Replace(runnerCompose)
-		if err := os.WriteFile(composeFile, []byte(content), 0o644); err != nil {
+		// the .env as it was: the engine's settings go into it below
+		envFile, err := os.ReadFile(filepath.Join(st.Dir, ".env"))
+		if err != nil {
+			return nil, err
+		}
+		undo.Env = string(envFile)
+		if err := os.WriteFile(composeFile, []byte(runnerComposeFor(to, st.Name)), 0o644); err != nil {
 			return undo, err
 		}
 	} else {
@@ -253,6 +258,14 @@ func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo
 		if err := pinCompose(st.Dir, to, st.Name); err != nil {
 			return undo, err
 		}
+	}
+	// from 7.9.0 the RTE is the Go Runner: the engine's socket in the .env, data/python/lib
+	// made and given to the containers' user
+	if err := prepareEngine(ctx, system.Runtime(st.Runtime), st.Dir); err != nil {
+		return undo, err
+	}
+	if err := ownData(ctx, system.Runtime(st.Runtime), filepath.Join(st.Dir, "data", "python")); err != nil {
+		return undo, err
 	}
 
 	ui.Step(i18n.T("compose.pulling"))

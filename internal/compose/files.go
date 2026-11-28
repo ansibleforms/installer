@@ -264,11 +264,14 @@ var (
 func PrepareCompose(content, version, name string) string {
 	content = imageRe.ReplaceAllStringFunc(content, func(m string) string {
 		repo := imageRe.FindStringSubmatch(m)[1]
-		if strings.HasSuffix(repo, "-rte-full") || strings.Contains(repo, "-rte-") {
-			if img := os.Getenv("AF_RTE_IMAGE"); img != "" {
-				return img
-			}
-		} else if img := os.Getenv("AF_APP_IMAGE"); img != "" {
+		override := "AF_APP_IMAGE"
+		switch {
+		case strings.HasSuffix(repo, "-rte-runner"):
+			override = "AF_RUNNER_IMAGE"
+		case strings.Contains(repo, "-rte-"):
+			override = "AF_RTE_IMAGE"
+		}
+		if img := os.Getenv(override); img != "" {
 			return img
 		}
 		return repo + ":" + version
@@ -276,8 +279,25 @@ func PrepareCompose(content, version, name string) string {
 	return containerRe.ReplaceAllString(content, "${1}"+name+"_${2}")
 }
 
-// RteImage is the RTE image a runner runs : AF_RTE_IMAGE (a mirror, a test build), else the
+// RunnerImage is the RTE Runner's image : AF_RUNNER_IMAGE (a mirror, a test build), else the
 // published one at the version.
+//
+// Args:
+//
+//	version: the AnsibleForms version.
+//
+// Returns:
+//
+//	The image.
+func RunnerImage(version string) string {
+	if img := os.Getenv("AF_RUNNER_IMAGE"); img != "" {
+		return img
+	}
+	return "ghcr.io/ansibleforms/ansibleforms-rte-runner:" + version
+}
+
+// RteImage is the image a runner's jobs run (RTE_IMAGE) : AF_RTE_IMAGE (a mirror, a test
+// build), else the published ansibleforms-rte-full at the version.
 //
 // Args:
 //

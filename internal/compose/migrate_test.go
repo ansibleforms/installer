@@ -49,6 +49,9 @@ func put(t *testing.T, dir string, files map[string]string) {
 // ansible.cfg of its own, and a local copy of the docker repository to take the files from.
 func runner72(t *testing.T) (*state.State, Migration) {
 	t.Helper()
+	wasGID := socketGID
+	socketGID = func(string) (int, error) { return 998, nil }
+	t.Cleanup(func() { socketGID = wasGID })
 	repo := t.TempDir()
 	put(t, repo, map[string]string{
 		"docker-compose.yml":       "services: {}\n",
@@ -113,7 +116,7 @@ func TestPrepareMigrationOutbound(t *testing.T) {
 	}
 	// the .env : the socket mode, the runner kept, the settings carried, nothing of the database
 	env := envLines(readFile(t, filepath.Join(st.Dir, ".env")))
-	want := map[string]string{"AF_ROLE": "rte", "RTE_MODE": "outbound", "APP_URL": "https://forms.example.com", "RTE_NAME": "rte72.example.com",
+	want := map[string]string{"RTE_ENGINE": "docker", "ENGINE_SOCKET_GID": "998", "RTE_MODE": "outbound", "APP_URL": "https://forms.example.com", "RTE_NAME": "rte72.example.com",
 		"RTE_TOKEN": token72, "RTE_LOCAL_PORT": "127.0.0.1:8001", "RTE_MAX_JOBS": "4", "HTTPS_PROXY": "http://proxy.example.com:3128"}
 	for k, v := range want {
 		if env[k] != v {

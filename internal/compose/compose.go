@@ -386,6 +386,9 @@ func writeController(ctx context.Context, o Options) (*Result, error) {
 			return nil, err
 		}
 	}
+	if err := prepareEngine(ctx, o.Runtime, o.Dir); err != nil {
+		return nil, err
+	}
 	return &Result{
 		URL:           fmt.Sprintf("%s://localhost:%d", scheme, o.Port),
 		AdminUser:     orDefault(GetEnv(string(env), "ADMIN_USERNAME"), "admin"),
@@ -430,20 +433,27 @@ func pinCompose(dir, version, name string) error {
 	return os.WriteFile(p, []byte(PrepareCompose(string(data), version, name)), 0o644)
 }
 
-// runnerCompose is a runner's compose file: the RTE alone, talking to the app over one
-// WebSocket (RTE_MODE in .env), with no database credentials. An inbound runner serves HTTPS
-// (HTTPS=1 in .env) with ./data/certificates, where the app's image reads its certificate.
-const runnerCompose = `# AnsibleForms RTE runner, written by the AnsibleForms installer.
+// runnerCompose is a runner's compose file: the RTE Runner alone, talking to the app over one
+// WebSocket (RTE_MODE in .env), with no database credentials, starting each job in a container
+// of its own through the engine's socket (engine.go). An inbound runner serves HTTPS (HTTPS=1 in
+// .env) with ./data/certificates.
+const runnerCompose = `# AnsibleForms RTE Runner, written by the AnsibleForms installer.
 # It runs the playbooks of the app at APP_URL (see .env) over one WebSocket : it dials the app
 # (RTE_MODE=outbound) or the app dials it (RTE_MODE=inbound). It holds no database credentials.
-# The job's files come from the app with each job ; ./data keeps what is not acked yet
-# (rte-spool), the files received (rte-files), and its ansible.cfg, roles and collections.
+# It starts each job in a container of its own from RTE_IMAGE, through the engine's socket
+# (ENGINE_SOCKET in .env), which gives it that engine's full rights on this server. The job's
+# files come from the app with each job ; ./data keeps what is not acked yet (rte-spool), the
+# files received (rte-files), and the ansible.cfg, roles, collections, SSH key and python
+# libraries every job gets (RTE_JOB_MOUNTS).
 # Inbound, it serves HTTPS (HTTPS=1 in .env) with the certificate in ./data/certificates.
 services:
   rte:
     image: {{IMAGE}}
     container_name: {{NAME}}_rte
     restart: unless-stopped
+    user: "${RTE_USER:-1000}"
+    group_add:
+      - "${ENGINE_SOCKET_GID:-0}"
     ports:
       - ${RTE_LOCAL_PORT}:8000
     env_file:
@@ -451,21 +461,44 @@ services:
     environment:
       - PORT=8000
       - HTTPS=${HTTPS:-0}
+      - RTE_ENGINE_SOCKET=/run/engine.sock
+      - RTE_IMAGE={{JOB_IMAGE}}
+      - RTE_JOB_MOUNTS=` + jobMounts + `
       - PYTHONPATH=/app/dist/persistent/python/lib
     healthcheck:
-      test: ["CMD", "node", "./healthcheck.js"]
+      test: ["CMD", "ansibleforms-rte-runner", "health"]
       interval: 10s
       timeout: 5s
       retries: 30
       start_period: 30s
     volumes:
       - ./data:/app/dist/persistent
-      - ./data/ssh:/home/node/.ssh
-      - ./data/git/.gitconfig:/home/node/.gitconfig
-      - ./data/ansible/ansible.cfg:/etc/ansible/ansible.cfg
-      - ./data/ansible/roles:/etc/ansible/roles
-      - ./data/ansible/collections:/etc/ansible/collections
+      - ${ENGINE_SOCKET:-/var/run/docker.sock}:/run/engine.sock
 `
+
+// jobMounts is what every job gets from ./data, as the playbooks had it in the RTE's own
+// container before 7.9.0 : the ansible.cfg, roles and collections, the SSH key and the git
+// settings, and the libraries the pip install playbook adds.
+const jobMounts = "/app/dist/persistent/ansible/ansible.cfg:/etc/ansible/ansible.cfg," +
+	"/app/dist/persistent/ansible/roles:/etc/ansible/roles," +
+	"/app/dist/persistent/ansible/collections:/etc/ansible/collections," +
+	"/app/dist/persistent/ssh:/home/node/.ssh:rw," +
+	"/app/dist/persistent/git/.gitconfig:/home/node/.gitconfig," +
+	"/app/dist/persistent/python:/app/dist/persistent/python:rw"
+
+// runnerComposeFor is a runner's compose file for a version and an instance.
+//
+// Args:
+//
+//	version: the AnsibleForms version.
+//	name: the instance's name.
+//
+// Returns:
+//
+//	The compose file.
+func runnerComposeFor(version, name string) string {
+	return strings.NewReplacer("{{IMAGE}}", RunnerImage(version), "{{JOB_IMAGE}}", RteImage(version), "{{NAME}}", name).Replace(runnerCompose)
+}
 
 // runnerData are the docker repository's folders a runner keeps: the ansible configuration,
 // roles and collections, and the SSH and git settings (its playbooks come from the app).
@@ -500,7 +533,7 @@ func writeRunner(ctx context.Context, o Options, carry map[string]string) (*Resu
 	if _, _, err := Fetch(ctx, o.Version, o.Dir, only, o.KeepData); err != nil {
 		return nil, err
 	}
-	content := strings.NewReplacer("{{IMAGE}}", RteImage(o.Version), "{{NAME}}", o.Name).Replace(runnerCompose)
+	content := runnerComposeFor(o.Version, o.Name)
 	r := o.Runner
 	token := r.Token
 	if token == "" {
@@ -513,8 +546,6 @@ func writeRunner(ctx context.Context, o Options, carry map[string]string) (*Resu
 	}
 	lines := []string{
 		"# AnsibleForms RTE runner, written by the AnsibleForms installer",
-		"AF_ROLE=rte",
-		"NODE_ENV=production",
 		"# outbound : it dials the app ; inbound : the app dials it at RTE_URL",
 		"RTE_MODE=" + r.Mode,
 		"# the app's address",
@@ -560,6 +591,9 @@ func writeRunner(ctx context.Context, o Options, carry map[string]string) (*Resu
 		// a file that was there keeps its mode through WriteFile: set it (the file is the
 		// installer's own, just written)
 		_ = os.Chmod(p, f.mode)
+	}
+	if err := prepareEngine(ctx, o.Runtime, o.Dir); err != nil {
+		return nil, err
 	}
 	return res, nil
 }

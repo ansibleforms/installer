@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- **The RTE is the Runner written in Go, on Docker and Podman**: it starts each playbook in a
+  container of its own from `ansibleforms-rte-full`, through the engine's socket, which gives it
+  that engine's rights on the server. An upgrade switches an existing RTE in place, under the same
+  name, token and runner; `data/ansible`, the SSH key and the pip libraries still reach every job.
+
 ## 7.8.0
 
 AnsibleForms 7.8.0.

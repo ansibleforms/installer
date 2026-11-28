@@ -88,8 +88,9 @@ func newHost(t *testing.T) *host {
 		"data/seed.yaml":           read(t, "seed-7.3.yaml"),
 		"data/mysql/conf.d/my.cnf": "[mysqld]\n",
 	})
-	wasSource, wasEuid, wasWait, wasPoll, wasSystemd := Source, geteuid, waitApp, pollEvery, systemdDir
+	wasSource, wasEuid, wasWait, wasPoll, wasSystemd, wasGID := Source, geteuid, waitApp, pollEvery, systemdDir, socketGID
 	Source, pollEvery, systemdDir = h.repo, 10*time.Millisecond, t.TempDir()+"/"
+	socketGID = func(string) (int, error) { return 998, nil }
 	geteuid = func() int { return 1001 }
 	t.Setenv("ANSWERS", "7.3.0")
 	waitApp = func(_ context.Context, url string, _ time.Duration) (string, error) {
@@ -99,7 +100,7 @@ func newHost(t *testing.T) *host {
 		return "", errors.New("no answer at " + url)
 	}
 	t.Cleanup(func() {
-		Source, geteuid, waitApp, pollEvery, systemdDir = wasSource, wasEuid, wasWait, wasPoll, wasSystemd
+		Source, geteuid, waitApp, pollEvery, systemdDir, socketGID = wasSource, wasEuid, wasWait, wasPoll, wasSystemd, wasGID
 	})
 	return h
 }
@@ -239,6 +240,13 @@ func TestInstallFails(t *testing.T) {
 		"up":        func(t *testing.T, h *host, o *Options) { t.Setenv("FAIL", "compose -p af up") },
 		"state":     func(t *testing.T, h *host, o *Options) { t.Setenv("XDG_CONFIG_HOME", filepath.Join(h.repo, ".env")) },
 		"no answer": func(t *testing.T, h *host, o *Options) { t.Setenv("ANSWERS", "") },
+		"engine": func(t *testing.T, h *host, o *Options) {
+			socketGID = func(string) (int, error) { return 0, errors.New("no socket") }
+		},
+		"runner engine": func(t *testing.T, h *host, o *Options) {
+			o.Role, o.Runner = RoleRunner, RunnerOptions{Mode: "outbound"}
+			socketGID = func(string) (int, error) { return 0, errors.New("no socket") }
+		},
 		"runner fetch": func(t *testing.T, h *host, o *Options) {
 			o.Role, o.Runner = RoleRunner, RunnerOptions{Mode: "outbound"}
 			Source = filepath.Join(t.TempDir(), "none")

@@ -130,11 +130,22 @@ func TestUpgradeRollbackRunner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := os.ReadFile(filepath.Join(h.dir, "docker-compose.yml")); !strings.Contains(string(c), "rte-full:7.4.0") {
+	if c, _ := os.ReadFile(filepath.Join(h.dir, "docker-compose.yml")); !strings.Contains(string(c), "rte-full:7.4.0") || !strings.Contains(string(c), "rte-runner:7.4.0") {
 		t.Errorf("compose %s", c)
 	}
 	if err := Rollback(context.Background(), st, undo); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestUpgradeRunnerNoEnv checks a Runner's upgrade stops when its .env cannot be read, before
+// anything changes.
+func TestUpgradeRunnerNoEnv(t *testing.T) {
+	h := newHost(t)
+	st := installedOn(t, h, RoleRunner)
+	_ = os.Remove(filepath.Join(h.dir, ".env"))
+	if _, err := Upgrade(context.Background(), st, "7.4.0", nil); err == nil {
+		t.Error("upgraded without a .env")
 	}
 }
 
@@ -227,6 +238,14 @@ func TestUpgradeFails(t *testing.T) {
 		},
 		"own added": func(t *testing.T, h *host, st *state.State) *Prep {
 			put(t, h.repo, map[string]string{"data/new.txt": "new"})
+			t.Setenv("FAIL", "docker run")
+			return nil
+		},
+		"engine": func(t *testing.T, h *host, st *state.State) *Prep {
+			socketGID = func(string) (int, error) { return 0, errors.New("no socket") }
+			return nil
+		},
+		"own python": func(t *testing.T, h *host, st *state.State) *Prep {
 			t.Setenv("FAIL", "docker run")
 			return nil
 		},

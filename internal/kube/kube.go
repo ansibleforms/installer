@@ -4,6 +4,8 @@ package kube
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -260,6 +262,24 @@ func Install(ctx context.Context, o Options) (*state.State, error) {
 		// nor does a builder
 		st.Role, st.URL = "builder", o.Builder.AppURL
 	}
+	// what an uninstall that kept the data left : picked up again, a Runner's or a builder's
+	// token with it, which the app approved it with
+	if left := Kept(ctx, o.Namespace, o.Release); len(left) > 0 {
+		ui.Done(i18n.T("kube.reusingKept", "release", o.Release, "namespace", o.Namespace, "items", strings.Join(left, ", ")))
+		if token := keptToken(ctx, o.Namespace, o.Release); token != "" {
+			for _, r := range []*RunnerOptions{o.Runner, o.Builder} {
+				if r != nil {
+					r.Token = token
+				}
+			}
+		}
+	}
+	// a builder's own rootless BuildKit runs only in a namespace that admits privileged pods
+	if o.Builder != nil && !buildkitElsewhere(st.ExtraValues) {
+		if err := allowPrivileged(ctx, o.Namespace); err != nil {
+			return nil, err
+		}
+	}
 	data := values(o)
 	if err := os.MkdirAll(filepath.Dir(st.ValuesFile), 0o700); err != nil {
 		return nil, err
@@ -272,6 +292,140 @@ func Install(ctx context.Context, o Options) (*state.State, error) {
 		return nil, chartHint(err, o.Version)
 	}
 	return st, st.Save()
+}
+
+// selector selects what the chart made for a release (its app.kubernetes.io/instance label).
+//
+// Args:
+//
+//	release: the Helm release.
+//
+// Returns:
+//
+//	The label selector.
+func selector(release string) string {
+	return "app.kubernetes.io/instance=" + release
+}
+
+// Kept lists the volumes and Secrets of a release in its namespace : after an uninstall that
+// kept the data, what the chart annotated helm.sh/resource-policy: keep (its PVCs, its
+// <release>-keys Secret and a generated <release>-secrets).
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	namespace: the namespace.
+//	release: the Helm release.
+//
+// Returns:
+//
+//	Their names as kubectl gives them (persistentvolumeclaim/af-mysql-pvc) ; none when there
+//	are none or kubectl cannot tell.
+func Kept(ctx context.Context, namespace, release string) []string {
+	out, err := system.Output(ctx, "", "kubectl", "-n", namespace, "get", "pvc,secret", "-l", selector(release), "-o", "name")
+	if err != nil {
+		return nil
+	}
+	return strings.Fields(out)
+}
+
+// keptToken reads the RTE_TOKEN a Runner or a builder kept in its <release>-keys Secret : the
+// app knows it by that token, so a reinstall over the kept data signs in with it again.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	namespace: the namespace.
+//	release: the Helm release.
+//
+// Returns:
+//
+//	The token ; "" when there is none, or one shorter than the 16 characters it needs.
+func keptToken(ctx context.Context, namespace, release string) string {
+	out, err := system.Output(ctx, "", "kubectl", "-n", namespace, "get", "secret", release+"-keys", "--ignore-not-found", "-o", "jsonpath={.data.RTE_TOKEN}")
+	if err != nil {
+		return ""
+	}
+	token, err := base64.StdEncoding.DecodeString(out)
+	if err != nil || len(token) < 16 {
+		return ""
+	}
+	return string(token)
+}
+
+// buildkitElsewhere tells whether the person's own values file names a BuildKit for the builder
+// (builder.buildkitHost) : the builder then starts none of its own, and its pod runs as the
+// restricted Pod Security Standard asks.
+//
+// Args:
+//
+//	path: the values file ("" for none).
+//
+// Returns:
+//
+//	True when it sets builder.buildkitHost.
+func buildkitElsewhere(path string) bool {
+	if path == "" {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var v struct {
+		Builder struct {
+			BuildkitHost string `yaml:"buildkitHost"`
+		} `yaml:"builder"`
+	}
+	if yaml.Unmarshal(data, &v) != nil {
+		return false
+	}
+	return strings.TrimSpace(v.Builder.BuildkitHost) != ""
+}
+
+// podSecurity are the Pod Security labels a builder's namespace gets : enforce, and audit and
+// warn alike, so nothing warns of the pod it admits.
+var podSecurity = []string{"enforce", "audit", "warn"}
+
+// allowPrivileged makes the namespace of a builder admit its pod, which runs seccomp and
+// AppArmor unconfined for its rootless BuildKit : the namespace is created when missing, and
+// labelled pod-security.kubernetes.io/enforce=privileged (audit and warn too) unless it is.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	namespace: the namespace.
+//
+// Errors:
+//
+//	When the namespace cannot be created or labelled, with the commands an admin runs.
+func allowPrivileged(ctx context.Context, namespace string) error {
+	labels := make([]string, 0, len(podSecurity))
+	for _, l := range podSecurity {
+		labels = append(labels, "pod-security.kubernetes.io/"+l+"=privileged")
+	}
+	command := "kubectl label namespace " + namespace + " --overwrite " + strings.Join(labels, " ")
+	out, err := system.Output(ctx, "", "kubectl", "get", "namespace", namespace, "--ignore-not-found", "-o", "json")
+	if err == nil && out == "" {
+		ui.Step(i18n.T("kube.creatingNamespace", "namespace", namespace))
+		if err := system.Run(ctx, "", "kubectl", "create", "namespace", namespace); err != nil {
+			return errors.New(i18n.T("kube.namespaceFailed", "namespace", namespace, "error", err,
+				"command", "kubectl create namespace "+namespace+" && "+command))
+		}
+	}
+	var ns struct {
+		Metadata struct {
+			Labels map[string]string `json:"labels"`
+		} `json:"metadata"`
+	}
+	if err == nil && json.Unmarshal([]byte(out), &ns) == nil && ns.Metadata.Labels["pod-security.kubernetes.io/enforce"] == "privileged" {
+		return nil
+	}
+	ui.Step(i18n.T("kube.podSecurity", "namespace", namespace))
+	if err := system.Run(ctx, "", "kubectl", append([]string{"label", "namespace", namespace, "--overwrite"}, labels...)...); err != nil {
+		return errors.New(i18n.T("kube.podSecurityFailed", "namespace", namespace, "error", err, "command", command))
+	}
+	return nil
 }
 
 // Adopt takes over a release the installer did not install: the values it runs with now
@@ -447,14 +601,15 @@ func Status(ctx context.Context, st *state.State) error {
 	return system.Run(ctx, "", "kubectl", "-n", st.Namespace, "get", "pods", "-l", "app.kubernetes.io/instance="+st.Release)
 }
 
-// Uninstall removes the release; the chart keeps its Secret (and the volumes stay unless the
-// namespace goes too).
+// Uninstall removes the release. The chart keeps its volumes and the Secrets of its keys
+// (helm.sh/resource-policy: keep), which is what keeping the data relies on : what stayed is
+// said, with the command that deletes it, and installing the release again picks it up.
 //
 // Args:
 //
 //	ctx: the context, to cancel.
 //	st: the installation.
-//	purge: also delete the namespace (volumes and the kept Secret with it).
+//	purge: also delete the namespace, and everything kept in it with it.
 //
 // Errors:
 //
@@ -464,9 +619,13 @@ func Uninstall(ctx context.Context, st *state.State, purge bool) error {
 		return err
 	}
 	if purge {
+		ui.Step(i18n.T("kube.deletingNamespace", "namespace", st.Namespace))
 		if err := system.Run(ctx, "", "kubectl", "delete", "namespace", st.Namespace, "--wait"); err != nil {
 			return err
 		}
+	} else if left := Kept(ctx, st.Namespace, st.Release); len(left) > 0 {
+		ui.Done(i18n.T("kube.kept", "namespace", st.Namespace, "items", strings.Join(left, ", ")))
+		ui.Muted(i18n.T("kube.keptDelete", "command", "kubectl delete pvc,secret -l "+selector(st.Release)+" -n "+st.Namespace))
 	}
 	_ = os.Remove(st.ValuesFile)
 	return state.Remove()

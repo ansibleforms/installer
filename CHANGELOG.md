@@ -11,7 +11,10 @@
   security options its rootless BuildKit needs and a volume of its own. On rootless Podman it runs
   as the container's root in privileged mode, which is the server user's own id and privileged in
   that user's namespace only. An upgrade writes it again for the new version, and a Builder
-  installed by the installer is found and taken over.
+  installed by the installer is found and taken over. It needs a controller at AnsibleForms 7.9.0
+  or later. On Kubernetes its namespace is created if needed and labelled to admit privileged pods
+  (`pod-security.kubernetes.io/enforce=privileged`), which its rootless BuildKit needs; when the
+  installer may not, it stops and says what a cluster admin runs.
 - **`AF_CHART` names the chart to install from on Kubernetes**: a chart folder or `.tgz`, such as a
   test build or a copy for an air-gapped cluster, or a mirror's address, in place of the published
   chart. Installs and upgrades both use it.
@@ -27,6 +30,11 @@
 
 ### Fixed
 
+- **Keeping the data on Kubernetes keeps it**: an uninstall that kept the data still deleted the
+  volumes and the keys Secret. From chart 7.9.0 the chart keeps them, and the installer lists what
+  stayed with the command that deletes it. Installing the same release again reuses them, a Runner's
+  or a Builder's token included, so the controller still knows it. Deleting the data deletes the
+  namespace, and everything kept in it.
 - **A Kubernetes upgrade applies your `--values` file again**: it was given to the install only, so
   an upgrade put the chart's defaults back for what it set (an external database, resources, a
   volume's size, which a cluster may refuse to change). The installer keeps its path, and an

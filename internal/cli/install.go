@@ -633,7 +633,8 @@ func askApp(ctx context.Context, f Flags, p *plan) error {
 
 // reachApp reaches the app at the address given : its certificate (trusted when the person
 // says so) and its version, which the runner or the builder runs. A runner needs a socket
-// app (7.3.0 or later), a builder one with RTE images (7.8.0 or later).
+// app (7.3.0 or later), a builder one that hands builds to builders (7.9.0 or later : 7.8.0
+// has RTE images but no builders).
 //
 // Args:
 //
@@ -671,7 +672,7 @@ func reachApp(ctx context.Context, f Flags, p *plan) error {
 	if pv, perr := releases.ParseVersion(v); perr == nil {
 		least := releases.Version{Major: 7, Minor: 3}
 		if p.role == compose.RoleBuilder {
-			least = releases.Version{Major: 7, Minor: 8}
+			least = releases.Version{Major: 7, Minor: 9}
 		}
 		if pv.Compare(least) < 0 && os.Getenv("AF_SKIP_VERSION_CHECK") != "1" {
 			return errors.New(i18n.T(agentKey(p.role, "appTooOld"), "version", pv.String()))

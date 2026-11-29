@@ -32,7 +32,7 @@ The first question is what to install: the whole application, or a part that joi
 |---|---|---|
 | Controller | the web interface, its database and its own Runner | Docker, Podman, Kubernetes or native |
 | Runner | the component that runs the playbooks of a controller elsewhere, outbound or inbound | Docker, Podman, Kubernetes or native |
-| Builder | the component that builds the RTE images a controller defines and pushes them | Docker, Podman or Kubernetes |
+| Builder | the component that builds the RTE images a controller defines and pushes them to a registry | Docker, Podman or Kubernetes |
 
 A Runner and a Builder ask for the controller's address, then join it with a join token or wait for an admin's approval.
 On Docker and Podman an upgrade writes their compose file again for the new version; on Kubernetes they are the Helm chart's runner and builder modes,

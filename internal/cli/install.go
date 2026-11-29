@@ -232,11 +232,11 @@ func install(ctx context.Context, f Flags) error {
 				return nil
 			}
 			if f.Mode == string(state.Native) {
-				// a builder runs BuildKit in a container : it needs an engine or a cluster
-				if builder() {
-					return errors.New(i18n.T("native.cannot_builder"))
-				}
 				if why := nativeSupported(); why != "" {
+					// a builder's BuildKit runs as a root service : root, or containers
+					if builder() && why == "root" {
+						why = "builder"
+					}
 					return errors.New(i18n.T("native.cannot_" + why))
 				}
 				p.mode = f.Mode
@@ -280,9 +280,12 @@ func install(ctx context.Context, f Flags) error {
 				home, _ := os.UserHomeDir()
 				def = filepath.Join(home, filepath.Base(def))
 			}
-			if nativeMode() {
+			switch {
+			case nativeMode() && builder():
+				ui.Explain(i18n.T("install.dirHelpNativeBuilder"))
+			case nativeMode():
 				ui.Explain(i18n.T("install.dirHelpNative"))
-			} else {
+			default:
 				ui.Explain(i18n.T("install.dirHelp"))
 			}
 			d, err := textAgain(f.Dir, i18n.T("install.dir"), orStr(p.dir, def), notEmpty)
@@ -304,7 +307,10 @@ func install(ctx context.Context, f Flags) error {
 			}
 			if nativeMode() {
 				// the system user and the services are named after it
-				def = map[bool]string{true: "ansibleforms-runner", false: "ansibleforms"}[runner()]
+				def = map[string]string{compose.RoleRunner: "ansibleforms-runner", compose.RoleBuilder: "ansibleforms-builder"}[p.role]
+				if def == "" {
+					def = "ansibleforms"
+				}
 				help, title = i18n.T("install.nameHelpNative"), i18n.T("install.nameNative")
 			}
 			ui.Explain(help)
@@ -855,8 +861,8 @@ func doKubeRunner(ctx context.Context, f Flags, p *plan) error {
 	return nil
 }
 
-// doBuilder installs an RTE builder on compose : it dials the app, approved at once with a
-// join token, else by an admin under Connections > Builders.
+// doBuilder installs an RTE builder on compose or directly on this server : it dials the app,
+// approved at once with a join token, else by an admin under Connections > Builders.
 //
 // Args:
 //
@@ -876,7 +882,11 @@ func doBuilder(ctx context.Context, p *plan) error {
 		r.JoinToken = token
 	}
 	o := compose.Options{Role: compose.RoleBuilder, Runtime: p.runtime, Version: p.version.String(), Dir: p.dir, Name: p.name, Runner: r}
-	st, res, err := composeInstall(ctx, o)
+	install := composeInstall
+	if p.mode == string(state.Native) {
+		install = nativeInstall
+	}
+	st, res, err := install(ctx, o)
 	if err != nil {
 		return err
 	}
@@ -944,8 +954,8 @@ func builderDone(name string, r compose.RunnerOptions, token string) []string {
 
 // chooseEngine picks Docker or Podman, Kubernetes or this server directly, in one list : the
 // engines the server has as they are, Docker or Podman to install when missing, Kubernetes
-// greyed out when no cluster is reached, and this server greyed out for a builder (its
-// BuildKit runs in a container) or where it is not supported.
+// greyed out when no cluster is reached, and this server greyed out where it is not supported
+// (without root : a builder's BuildKit runs as a root service, as a controller's MariaDB does).
 //
 // Args:
 //
@@ -955,7 +965,7 @@ func builderDone(name string, r compose.RunnerOptions, token string) []string {
 //	prev: the answer of before (Esc), the default.
 //	withKube: Kubernetes is listed (no --mode).
 //	role: controller, runner (Kubernetes installs the chart's runner mode, an RTE alone) or
-//	builder (the chart's builder mode ; never natively).
+//	builder (the chart's builder mode ; natively with BuildKit as a service).
 //
 // Returns:
 //
@@ -987,15 +997,11 @@ func chooseEngine(ctx context.Context, f Flags, tools system.Tools, prev string,
 	}
 	kube := withKube && tools.Kubectl && tools.Helm && tools.Cluster
 	nativeOption := func() ui.Option {
-		hint := "install.modeNativeHint"
-		if role == compose.RoleRunner {
-			hint = "install.modeNativeRunnerHint"
+		hint := map[string]string{compose.RoleRunner: "install.modeNativeRunnerHint", compose.RoleBuilder: "install.modeNativeBuilderHint"}[role]
+		if hint == "" {
+			hint = "install.modeNativeHint"
 		}
-		why := nativeSupported()
-		if role == compose.RoleBuilder {
-			why = "builder"
-		}
-		if why != "" {
+		if why := nativeSupported(); why != "" {
 			return ui.Option{Label: i18n.T("install.modeNative_" + why), Value: string(state.Native), Disabled: true}
 		}
 		return ui.Option{Label: i18n.T("install.modeNative"), Value: string(state.Native), Hint: i18n.T(hint)}

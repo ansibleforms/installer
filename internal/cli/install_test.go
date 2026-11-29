@@ -476,7 +476,8 @@ func TestInstallBuilderWizard(t *testing.T) {
 }
 
 // TestInstallBuilderKubeAndNative checks a builder on Kubernetes (the chart's builder mode)
-// with a join token and without, a failed helm, and a builder refused directly on this server.
+// with a join token and without, a failed helm, and a builder directly on this server: given
+// by its flag or picked, as root, and refused without root or on a Linux it does not support.
 func TestInstallBuilderKubeAndNative(t *testing.T) {
 	for _, join := range []string{"afj_x", ""} {
 		s := fakeServer(t)
@@ -493,9 +494,35 @@ func TestInstallBuilderKubeAndNative(t *testing.T) {
 	if err := install(context.Background(), Flags{InstallerVersion: "7.9.0", Lang: "en", Role: "builder", Mode: "kubernetes", AppURL: "https://app"}); err == nil {
 		t.Error("kube builder failed")
 	}
+	// directly on this server, as root : its folder and its name under /opt, installed natively
 	s = fakeServer(t)
-	if err := install(context.Background(), Flags{InstallerVersion: "7.9.0", Lang: "en", Role: "builder", Mode: "native"}); err == nil || !strings.Contains(err.Error(), "BuildKit") {
-		t.Errorf("native builder: %v", err)
+	s.app = "7.9.0"
+	t.Setenv("AS_ROOT", "1")
+	answering(t, map[string][]tui.Answer{})
+	if err := install(context.Background(), Flags{InstallerVersion: "7.9.0", Lang: "en", Role: "builder", Mode: "native", AppURL: "https://app", JoinToken: "afj_x"}); err != nil || !s.called("nativeInstall") {
+		t.Fatalf("native builder: %v, %v", err, s.calls)
+	}
+	if st, _ := state.Load(); st.Mode != state.Native || st.Role != "builder" || st.Name != "ansibleforms-builder" || st.Dir != "/opt/ansibleforms-builder" {
+		t.Errorf("native builder state %+v", st)
+	}
+	// picked from the list, then a failed installation
+	s = fakeServer(t)
+	s.app = "7.9.0"
+	s.fail["nativeInstall"] = errors.New("systemd failed")
+	answering(t, map[string][]tui.Answer{title("install.runtime"): {pick("native")}})
+	if err := install(context.Background(), Flags{InstallerVersion: "7.9.0", Lang: "en", Role: "builder", AppURL: "https://app"}); err == nil || !s.called("nativeInstall") {
+		t.Errorf("native builder failed: %v", err)
+	}
+	// without root : refused, saying to run it as root or to use containers
+	s = fakeServer(t)
+	t.Setenv("NATIVE_WHY", "root")
+	if err := install(context.Background(), Flags{InstallerVersion: "7.9.0", Lang: "en", Role: "builder", Mode: "native"}); err == nil ||
+		!strings.Contains(err.Error(), "needs root") || !strings.Contains(err.Error(), "sudo") || !strings.Contains(err.Error(), "Docker, Podman or Kubernetes") {
+		t.Errorf("native builder without root: %v", err)
+	}
+	t.Setenv("NATIVE_WHY", "unsupported")
+	if err := install(context.Background(), Flags{InstallerVersion: "7.9.0", Lang: "en", Role: "builder", Mode: "native"}); err == nil || !strings.Contains(err.Error(), "not supported") {
+		t.Errorf("native builder unsupported: %v", err)
 	}
 	if s.called("nativeInstall") {
 		t.Error("installed natively")
@@ -503,8 +530,8 @@ func TestInstallBuilderKubeAndNative(t *testing.T) {
 }
 
 // TestBuilderChecks checks the builder's own texts and checks : a controller older than
-// 7.9.0 refused, no address unattended, a join token that is none, the native choice greyed
-// out and the Kubernetes one with the builder mode's hint, the review, and the role names.
+// 7.9.0 refused, no address unattended, a join token that is none, the Kubernetes choice
+// with the builder mode's hint, the review, and the role names.
 func TestBuilderChecks(t *testing.T) {
 	ctx := context.Background()
 	s := fakeServer(t)

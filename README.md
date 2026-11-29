@@ -35,7 +35,8 @@ The first question is what to install: the whole application, or a part that joi
 | Builder | the RTE builder, which builds the RTE images a controller defines and pushes them | Docker, Podman or Kubernetes |
 
 A Runner and a Builder ask for the controller's address and join it with a join token, or wait for an admin's approval.
-A Builder is approved under Connections > Builders; its BuildKit runs rootless in its container, so it is never installed natively.
+A Builder needs a controller at AnsibleForms 7.9.0 or later, and is approved under Connections > Builders.
+Its BuildKit runs rootless in its container, so it is never installed natively; on Kubernetes its namespace is labelled privileged.
 On rootless Podman the Builder runs as the container's root in privileged mode: that root is the server user's own id, privileged in its namespace only.
 On Podman, compose runs through podman-compose when it is installed, else through Podman's socket, which the installer starts.
 On Kubernetes they are the Helm chart's runner and builder modes. An upgrade writes their compose file again for the new version.
@@ -60,7 +61,7 @@ On Kubernetes, `AF_CHART` installs another chart than the published one: its fol
 | `status` | show the installation and its containers or pods |
 | `backup` | back up the database now |
 | `release-notes` | show the release notes of a version |
-| `uninstall` | remove the installation, keeping its data unless asked otherwise |
+| `uninstall` | remove the installation, keeping its data (on Kubernetes its volumes and keys) unless asked otherwise |
 | `version` | print the installer's version |
 
 ## Existing installations

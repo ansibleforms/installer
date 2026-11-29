@@ -323,3 +323,171 @@ func TestInstallUpgradeAgents(t *testing.T) {
 		}
 	}
 }
+
+// TestUninstallKept checks an uninstall that keeps the data : the volumes and Secrets the
+// chart kept are listed, by the release's label, no namespace deleted.
+func TestUninstallKept(t *testing.T) {
+	b := cluster(t)
+	b.Add(t, "kubectl", `case "$*" in *"get pvc,secret"*) echo "persistentvolumeclaim/af-mysql-pvc secret/af-keys" ;; esac`)
+	st := &state.State{Release: "af", Namespace: "forms"}
+	if err := Uninstall(context.Background(), st, false); err != nil {
+		t.Fatal(err)
+	}
+	if !b.Called("kubectl -n forms get pvc,secret -l app.kubernetes.io/instance=af -o name") || b.Called("kubectl delete") {
+		t.Errorf("calls %q", b.Calls())
+	}
+}
+
+// TestKept checks the kept volumes and Secrets listed, and none when kubectl fails.
+func TestKept(t *testing.T) {
+	b := cluster(t)
+	ctx := context.Background()
+	b.Add(t, "kubectl", `echo "persistentvolumeclaim/r-rte-pvc secret/r-keys"`)
+	if got := Kept(ctx, "ns", "r"); strings.Join(got, ",") != "persistentvolumeclaim/r-rte-pvc,secret/r-keys" {
+		t.Errorf("kept %v", got)
+	}
+	b.Add(t, "kubectl", "exit 1")
+	if Kept(ctx, "ns", "r") != nil {
+		t.Error("kubectl failed")
+	}
+}
+
+// TestKeptToken checks the token read back from <release>-keys, and none when it is missing,
+// too short, not base64 or kubectl fails.
+func TestKeptToken(t *testing.T) {
+	b := cluster(t)
+	ctx := context.Background()
+	for out, want := range map[string]string{"''": "", "c2hvcnQ=": "", "'!!'": "", "a2VwdDAxMjM0NTY3ODlhYmNkZWY=": "kept0123456789abcdef"} {
+		b.Add(t, "kubectl", "echo "+out)
+		if got := keptToken(ctx, "ns", "r"); got != want {
+			t.Errorf("%s: %q, want %q", out, got, want)
+		}
+	}
+	if !b.Called("kubectl -n ns get secret r-keys --ignore-not-found -o jsonpath={.data.RTE_TOKEN}") {
+		t.Errorf("calls %q", b.Calls())
+	}
+	b.Add(t, "kubectl", "exit 1")
+	if keptToken(ctx, "ns", "r") != "" {
+		t.Error("kubectl failed")
+	}
+}
+
+// TestInstallOverKept checks an installation over what an uninstall kept : said, and a
+// Runner's and a builder's token taken from the kept <release>-keys, which the app knows.
+func TestInstallOverKept(t *testing.T) {
+	b := cluster(t)
+	b.Add(t, "kubectl", `case "$*" in
+*"get pvc,secret"*) echo "persistentvolumeclaim/r-rte-pvc secret/r-keys" ;;
+*"get secret r-keys"*) echo a2VwdDAxMjM0NTY3ODlhYmNkZWY= ;;
+*"get namespace"*) echo '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}' ;;
+esac`)
+	ctx := context.Background()
+	for _, builder := range []bool{false, true} {
+		r := &RunnerOptions{AppURL: "https://app", Token: "new0123456789abcdef"}
+		o := Options{Version: "7.9.0", Namespace: "ns", Release: "r", Runner: r}
+		if builder {
+			o.Runner, o.Builder = nil, r
+		}
+		st, err := Install(ctx, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := os.ReadFile(st.ValuesFile)
+		if r.Token != "kept0123456789abcdef" || !strings.Contains(string(data), "kept0123456789abcdef") {
+			t.Errorf("builder %v: token %q, values %s", builder, r.Token, data)
+		}
+	}
+	// a controller over its kept data : nothing to take, the chart reads its Secrets back
+	if _, err := Install(ctx, Options{Version: "7.9.0", Namespace: "ns", Release: "r", Hostname: "h"}); err != nil {
+		t.Fatal(err)
+	}
+	if b.Called("kubectl label") {
+		t.Errorf("a namespace already privileged labelled again: %q", b.Calls())
+	}
+}
+
+// TestBuildkitElsewhere checks builder.buildkitHost read from the person's values file, and
+// none without a file, with one that is missing, not YAML or without it.
+func TestBuildkitElsewhere(t *testing.T) {
+	dir := t.TempDir()
+	file := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		_ = os.WriteFile(p, []byte(body), 0o600)
+		return p
+	}
+	for path, want := range map[string]bool{
+		"":                                 false,
+		filepath.Join(dir, "missing.yaml"): false,
+		file("bad.yaml", "builder: [x"):    false,
+		file("none.yaml", "builder:\n  env: {}\n"):                           false,
+		file("empty.yaml", "builder:\n  buildkitHost: '  '\n"):               false,
+		file("set.yaml", "builder:\n  buildkitHost: tcp://buildkitd:1234\n"): true,
+	} {
+		if got := buildkitElsewhere(path); got != want {
+			t.Errorf("%s: %v", path, got)
+		}
+	}
+}
+
+// TestAllowPrivileged checks a builder's namespace : created when missing then labelled, an
+// existing one labelled unless it enforces privileged already, one kubectl cannot read
+// labelled anyway, and the commands an admin runs said when it cannot create or label.
+func TestAllowPrivileged(t *testing.T) {
+	b := cluster(t)
+	ctx := context.Background()
+	label := "kubectl label namespace bld --overwrite pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/audit=privileged pod-security.kubernetes.io/warn=privileged"
+	// missing : created, then labelled
+	if err := allowPrivileged(ctx, "bld"); err != nil || !b.Called("kubectl create namespace bld") || !b.Called(label) {
+		t.Errorf("missing: %v, %q", err, b.Calls())
+	}
+	b.Add(t, "kubectl", `case "$*" in *create*) echo forbidden >&2; exit 1 ;; esac`)
+	if err := allowPrivileged(ctx, "bld"); err == nil || !strings.Contains(err.Error(), "kubectl create namespace bld && kubectl label namespace bld --overwrite") {
+		t.Errorf("not created: %v", err)
+	}
+	// baseline : labelled ; privileged already : left as it is
+	b.Add(t, "kubectl", `case "$*" in *"get namespace"*) echo '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"baseline"}}}' ;; esac`)
+	if err := allowPrivileged(ctx, "bld"); err != nil {
+		t.Error(err)
+	}
+	b.Add(t, "kubectl", `case "$*" in *"get namespace"*) echo '{"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"}}}' ;; *label*) exit 1 ;; esac`)
+	if err := allowPrivileged(ctx, "bld"); err != nil {
+		t.Errorf("privileged already: %v", err)
+	}
+	// cannot read it nor label it
+	b.Add(t, "kubectl", `case "$*" in *"get namespace"*) exit 1 ;; *label*) echo forbidden >&2; exit 1 ;; esac`)
+	if err := allowPrivileged(ctx, "bld"); err == nil || !strings.Contains(err.Error(), label[len("kubectl "):]) || strings.Contains(err.Error(), "create namespace") {
+		t.Errorf("not labelled: %v", err)
+	}
+}
+
+// TestInstallBuilderNamespace checks a builder's namespace labelled before helm installs it,
+// a failed labelling stopping the installation, and none labelled for a builder with a
+// BuildKit elsewhere (builder.buildkitHost in the person's values) nor for a Runner.
+func TestInstallBuilderNamespace(t *testing.T) {
+	b := cluster(t)
+	ctx := context.Background()
+	o := Options{Version: "7.9.0", Namespace: "bld", Release: "b", Builder: &RunnerOptions{AppURL: "https://app"}}
+	if _, err := Install(ctx, o); err != nil || !b.Called("kubectl label namespace bld") {
+		t.Fatalf("%v, %q", err, b.Calls())
+	}
+	calls := b.Calls()
+	if !strings.HasPrefix(calls[len(calls)-1], "helm upgrade --install") {
+		t.Errorf("helm not last: %q", calls)
+	}
+	b.Add(t, "kubectl", `case "$*" in *label*) exit 1 ;; esac`)
+	if _, err := Install(ctx, o); err == nil || !strings.Contains(err.Error(), "pod-security.kubernetes.io/enforce=privileged") {
+		t.Errorf("labelling failed: %v", err)
+	}
+	if calls := b.Calls(); strings.HasPrefix(calls[len(calls)-1], "helm") {
+		t.Errorf("helm ran after a failed labelling: %q", calls)
+	}
+	extra := filepath.Join(t.TempDir(), "mine.yaml")
+	_ = os.WriteFile(extra, []byte("builder:\n  buildkitHost: tcp://buildkitd:1234\n"), 0o600)
+	o.ExtraValues = extra
+	if _, err := Install(ctx, o); err != nil {
+		t.Errorf("a BuildKit elsewhere: %v", err)
+	}
+	if _, err := Install(ctx, Options{Version: "7.9.0", Namespace: "rn", Release: "r", Runner: &RunnerOptions{AppURL: "https://app"}}); err != nil || b.Called("kubectl get namespace rn") {
+		t.Errorf("a Runner: %v, %q", err, b.Calls())
+	}
+}

@@ -441,36 +441,36 @@ func TestInstallUnattended(t *testing.T) {
 // port nor mode asked, then one with a join token given ; and a failed installation.
 func TestInstallBuilderWizard(t *testing.T) {
 	s := fakeServer(t)
-	s.app = "7.8.0"
+	s.app = "7.9.0"
 	t.Setenv("AS_ROOT", "1")
 	p := answering(t, map[string][]tui.Answer{
 		title("install.role"):  {pick("builder")},
 		title("runner.appUrl"): {{Value: "https://app/"}},
 	})
-	if err := install(context.Background(), Flags{InstallerVersion: "7.8.0", Lang: "en"}); err != nil {
+	if err := install(context.Background(), Flags{InstallerVersion: "7.9.0", Lang: "en"}); err != nil {
 		t.Fatal(err)
 	}
 	st, _ := state.Load()
-	if st.Role != "builder" || st.Version != "7.8.0" || st.Dir != "/opt/ansibleforms-builder" || st.Name != "af-builder" || st.Port != 0 {
+	if st.Role != "builder" || st.Version != "7.9.0" || st.Dir != "/opt/ansibleforms-builder" || st.Name != "af-builder" || st.Port != 0 {
 		t.Errorf("state %+v", st)
 	}
 	if p.wasAsked(title("install.port")) || p.wasAsked(title("runner.port")) || p.wasAsked(title("runner.mode")) {
 		t.Errorf("asked %q", p.asked)
 	}
 	s = fakeServer(t)
-	s.app = "7.8.1"
+	s.app = "7.9.1"
 	answering(t, map[string][]tui.Answer{})
-	if err := install(context.Background(), Flags{InstallerVersion: "7.8.0", Lang: "en", Role: "builder", AppURL: "https://app", JoinToken: "afj_x", Runtime: "docker"}); err != nil {
+	if err := install(context.Background(), Flags{InstallerVersion: "7.9.0", Lang: "en", Role: "builder", AppURL: "https://app", JoinToken: "afj_x", Runtime: "docker"}); err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := state.Load(); st.Version != "7.8.1" {
+	if st, _ := state.Load(); st.Version != "7.9.1" {
 		t.Errorf("version of the app : %+v", st)
 	}
 	s = fakeServer(t)
-	s.app = "7.8.0"
+	s.app = "7.9.0"
 	s.fail["composeInstall"] = errors.New("docker failed")
 	answering(t, map[string][]tui.Answer{})
-	if err := install(context.Background(), Flags{InstallerVersion: "7.8.0", Lang: "en", Role: "builder", AppURL: "https://app"}); err == nil {
+	if err := install(context.Background(), Flags{InstallerVersion: "7.9.0", Lang: "en", Role: "builder", AppURL: "https://app"}); err == nil {
 		t.Error("builder failed")
 	}
 }
@@ -480,21 +480,21 @@ func TestInstallBuilderWizard(t *testing.T) {
 func TestInstallBuilderKubeAndNative(t *testing.T) {
 	for _, join := range []string{"afj_x", ""} {
 		s := fakeServer(t)
-		s.app = "7.8.0"
+		s.app = "7.9.0"
 		answering(t, map[string][]tui.Answer{title("runner.appUrl"): {{Value: "https://app"}}})
-		if err := install(context.Background(), Flags{InstallerVersion: "7.8.0", Lang: "en", Role: "builder", Mode: "kubernetes", JoinToken: join}); err != nil || !s.called("kubeInstall") {
+		if err := install(context.Background(), Flags{InstallerVersion: "7.9.0", Lang: "en", Role: "builder", Mode: "kubernetes", JoinToken: join}); err != nil || !s.called("kubeInstall") {
 			t.Fatalf("kube builder %q: %v, %v", join, err, s.calls)
 		}
 	}
 	s := fakeServer(t)
-	s.app = "7.8.0"
+	s.app = "7.9.0"
 	s.fail["kubeInstall"] = errors.New("helm failed")
 	answering(t, map[string][]tui.Answer{})
-	if err := install(context.Background(), Flags{InstallerVersion: "7.8.0", Lang: "en", Role: "builder", Mode: "kubernetes", AppURL: "https://app"}); err == nil {
+	if err := install(context.Background(), Flags{InstallerVersion: "7.9.0", Lang: "en", Role: "builder", Mode: "kubernetes", AppURL: "https://app"}); err == nil {
 		t.Error("kube builder failed")
 	}
 	s = fakeServer(t)
-	if err := install(context.Background(), Flags{InstallerVersion: "7.8.0", Lang: "en", Role: "builder", Mode: "native"}); err == nil || !strings.Contains(err.Error(), "BuildKit") {
+	if err := install(context.Background(), Flags{InstallerVersion: "7.9.0", Lang: "en", Role: "builder", Mode: "native"}); err == nil || !strings.Contains(err.Error(), "BuildKit") {
 		t.Errorf("native builder: %v", err)
 	}
 	if s.called("nativeInstall") {
@@ -503,15 +503,19 @@ func TestInstallBuilderKubeAndNative(t *testing.T) {
 }
 
 // TestBuilderChecks checks the builder's own texts and checks : a controller older than
-// 7.8.0 refused, no address unattended, a join token that is none, the native choice greyed
+// 7.9.0 refused, no address unattended, a join token that is none, the native choice greyed
 // out and the Kubernetes one with the builder mode's hint, the review, and the role names.
 func TestBuilderChecks(t *testing.T) {
 	ctx := context.Background()
 	s := fakeServer(t)
-	s.app = "7.7.0"
-	p := &plan{role: "builder", appURL: "https://app", version: releases.Version{Major: 7, Minor: 8}}
-	if err := reachApp(ctx, Flags{}, p); err == nil || !strings.Contains(err.Error(), "7.8.0") {
+	s.app = "7.8.0"
+	p := &plan{role: "builder", appURL: "https://app", version: releases.Version{Major: 7, Minor: 9}}
+	if err := reachApp(ctx, Flags{}, p); err == nil || !strings.Contains(err.Error(), "7.9.0") || !strings.Contains(err.Error(), "runs 7.8.0") {
 		t.Errorf("too old: %v", err)
+	}
+	// a Runner keeps its own minimum : 7.8.0 does
+	if err := reachApp(ctx, Flags{}, &plan{role: "runner", appURL: "https://app", version: releases.Version{Major: 7, Minor: 8}}); err != nil {
+		t.Errorf("a Runner on 7.8.0: %v", err)
 	}
 	if err := doBuilder(ctx, &plan{join: "nope"}); err == nil {
 		t.Error("doBuilder: a join token that is none")
@@ -524,7 +528,7 @@ func TestBuilderChecks(t *testing.T) {
 	if v, err := chooseEngine(ctx, Flags{}, s.tools, "", true, compose.RoleBuilder); err != nil || v != "kubernetes" {
 		t.Errorf("engine %q, %v", v, err)
 	}
-	v := releases.Version{Major: 7, Minor: 8}
+	v := releases.Version{Major: 7, Minor: 9}
 	for _, p := range []*plan{
 		{version: v, role: "builder", mode: "kubernetes", join: "afj_x"},
 		{version: v, role: "builder", mode: "compose", runtime: "docker"},

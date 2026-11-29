@@ -26,6 +26,9 @@
 - **`AF_CHART` names the chart to install from on Kubernetes**: a chart folder or `.tgz`, such as a
   test build or a copy for an air-gapped cluster, or a mirror's address, in place of the published
   chart. Installs and upgrades both use it.
+- **Upgrading to a release candidate on Docker and Podman**: with `AF_APP_IMAGE` naming a
+  candidate's image, an upgrade with `--version 7.9.0` takes the app's `7.9.0-rc.1538.38` as that
+  version, where it rolled back saying the app reported another one.
 
 ### Changed
 

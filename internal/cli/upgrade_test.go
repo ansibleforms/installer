@@ -62,6 +62,24 @@ func TestUpgradeEachMode(t *testing.T) {
 	}
 }
 
+// TestUpgradeKubeValues checks a values file given with a Kubernetes upgrade kept in the
+// state, as its absolute path, for this upgrade and the next ones.
+func TestUpgradeKubeValues(t *testing.T) {
+	s := fakeServer(t)
+	s.notes = notes73
+	saved(state.Kubernetes, "builder", "7.2.0")
+	answering(t, map[string][]tui.Answer{
+		title("upgrade.which", "version", "7.2.0"): {pick("7.4.0")},
+		title("upgrade.confirmBreaking"):           {yes},
+	})
+	if err := upgrade(context.Background(), Flags{InstallerVersion: "7.4.0", Values: "/srv/mine.yaml"}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := state.Load(); st.ExtraValues != "/srv/mine.yaml" {
+		t.Errorf("extra values %q", st.ExtraValues)
+	}
+}
+
 // TestUpgradeChecks checks an installation up to date, a downgrade, another major, a version
 // that is none, no state, a preparation that fails or blocks, and a cancel.
 func TestUpgradeChecks(t *testing.T) {

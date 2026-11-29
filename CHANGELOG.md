@@ -12,6 +12,9 @@
   as the container's root in privileged mode, which is the server user's own id and privileged in
   that user's namespace only. An upgrade writes it again for the new version, and a Builder
   installed by the installer is found and taken over.
+- **`AF_CHART` names the chart to install from on Kubernetes**: a chart folder or `.tgz`, such as a
+  test build or a copy for an air-gapped cluster, or a mirror's address, in place of the published
+  chart. Installs and upgrades both use it.
 
 ### Changed
 
@@ -24,6 +27,10 @@
 
 ### Fixed
 
+- **A Kubernetes upgrade applies your `--values` file again**: it was given to the install only, so
+  an upgrade put the chart's defaults back for what it set (an external database, resources, a
+  volume's size, which a cluster may refuse to change). The installer keeps its path, and an
+  upgrade's own `--values` takes its place.
 - **A step's help no longer shows under the next question**: when a flag answered a question, such
   as `--release`, its help was left for the next one, and the Storage step read "Its name under
   Connections > Builders."

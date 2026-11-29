@@ -9,6 +9,7 @@ import (
 	"github.com/ansibleforms/installer/internal/compose"
 	"github.com/ansibleforms/installer/internal/detect"
 	"github.com/ansibleforms/installer/internal/i18n"
+	"github.com/ansibleforms/installer/internal/kube"
 	"github.com/ansibleforms/installer/internal/releases"
 	"github.com/ansibleforms/installer/internal/state"
 	"github.com/ansibleforms/installer/internal/ui"
@@ -163,6 +164,11 @@ func upgrade(ctx context.Context, f Flags) error {
 
 	switch st.Mode {
 	case state.Kubernetes:
+		// a values file given now takes the place of the one before : an installation made
+		// by an installer that did not keep it, or the person's file moved
+		if f.Values != "" {
+			st.ExtraValues = kube.ExtraFile(f.Values)
+		}
 		dump, err := kubeUpgrade(ctx, st, to.String())
 		if err != nil {
 			return offerRollback(ctx, f, err, func() error { return kubeRollback(ctx, st, from.String(), dump) })

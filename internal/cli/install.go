@@ -1072,6 +1072,26 @@ func installRuntime(ctx context.Context, f Flags, r system.Runtime) error {
 	return systemInstallDocker(ctx)
 }
 
+// confirmPackage asks before a package compose needs is installed (podman-compose), as
+// installRuntime asks before a runtime: not at all with --install-runtime, yes by default
+// with --yes.
+//
+// Args:
+//
+//	f: the flags.
+//
+// Returns:
+//
+//	The question compose asks (compose.ConfirmInstall).
+func confirmPackage(f Flags) func(string) (bool, error) {
+	return func(question string) (bool, error) {
+		if f.InstallRuntime {
+			return true, nil
+		}
+		return ui.Confirm(question, i18n.T("app.yes"), i18n.T("app.no"), f.Yes)
+	}
+}
+
 // ─── small helpers ────────────────────────────────────────────────────────────
 
 // roleShort is a role's short name, as the answers and the review show it.

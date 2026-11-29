@@ -22,6 +22,14 @@
   that engine's rights on the server. An upgrade switches an existing RTE in place, under the same
   name, token and runner; `data/ansible`, the SSH key and the pip libraries still reach every job.
 
+### Fixed
+
+- **Compose on Podman works without Podman's socket running**: `podman compose` may pick Docker's
+  compose plugin, which fails when Podman's API socket is not running. The installer runs it through
+  podman-compose when it is installed (a `PODMAN_COMPOSE_PROVIDER` of your own is kept), else starts
+  the socket with `systemctl`, else installs podman-compose as root after asking. When none of it
+  works it stops before changing anything, naming both fixes.
+
 ## 7.8.0
 
 AnsibleForms 7.8.0.

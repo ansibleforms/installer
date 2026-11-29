@@ -10,6 +10,7 @@ package compose
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,7 +18,9 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/ansibleforms/installer/internal/i18n"
 	"github.com/ansibleforms/installer/internal/system"
+	"github.com/ansibleforms/installer/internal/ui"
 )
 
 // socketGID reads the group a socket belongs to ; the tests give their own.
@@ -62,12 +65,12 @@ type engineAccess struct {
 func findEngine(ctx context.Context, r system.Runtime) (engineAccess, error) {
 	a := engineAccess{Engine: string(r), User: "1000"}
 	switch {
-	case r == system.Podman && geteuid() == 0:
-		a.Socket = "/run/podman/podman.sock"
-		_ = system.Run(ctx, "", "systemctl", "enable", "--now", "podman.socket")
 	case r == system.Podman:
-		a.Socket, a.User = fmt.Sprintf("/run/user/%d/podman/podman.sock", geteuid()), "0"
-		_ = system.Run(ctx, "", "systemctl", "--user", "enable", "--now", "podman.socket")
+		a.Socket = podmanSocket()
+		if geteuid() != 0 {
+			a.User = "0"
+		}
+		_ = system.Run(ctx, "", "systemctl", socketArgs()...)
 	default:
 		a.Engine, a.Socket = string(system.Docker), "/var/run/docker.sock"
 		if v := os.Getenv("DOCKER_HOST"); strings.HasPrefix(v, "unix://") {
@@ -118,4 +121,84 @@ func prepareEngine(ctx context.Context, r system.Runtime, dir string) error {
 		return err
 	}
 	return os.MkdirAll(filepath.Join(dir, "data", "python", "lib"), 0o755)
+}
+
+// ─── compose on Podman ────────────────────────────────────────────────────────
+//
+// "podman compose" runs a provider of its own choice: podman-compose, or Docker's compose
+// plugin, which reaches Podman through its API socket and fails when that socket is not
+// running. readyPodman settles it before compose runs.
+
+var (
+	// socketUp tells whether Podman's socket answers ; the tests answer for it.
+	socketUp = system.PodmanSocketUp
+	// installPodmanCompose installs podman-compose ; the tests install nothing.
+	installPodmanCompose = system.InstallPodmanCompose
+	// ConfirmInstall asks before podman-compose is installed: no by default, as a runtime is
+	// not installed unasked ; cli.Run asks as it does for a runtime (--install-runtime, --yes).
+	ConfirmInstall = func(question string) (bool, error) {
+		return ui.Confirm(question, i18n.T("app.yes"), i18n.T("app.no"), false)
+	}
+)
+
+// podmanSocket is Podman's API socket on this server: rootful Podman's, or the user's own.
+//
+// Returns:
+//
+//	/run/podman/podman.sock as root, /run/user/<uid>/podman/podman.sock otherwise.
+func podmanSocket() string {
+	if geteuid() == 0 {
+		return "/run/podman/podman.sock"
+	}
+	return fmt.Sprintf("/run/user/%d/podman/podman.sock", geteuid())
+}
+
+// socketArgs are systemctl's arguments that start Podman's socket and enable it at boot.
+//
+// Returns:
+//
+//	The system's socket as root, the user's own otherwise (no root needed).
+func socketArgs() []string {
+	if geteuid() == 0 {
+		return []string{"enable", "--now", "podman.socket"}
+	}
+	return []string{"--user", "enable", "--now", "podman.socket"}
+}
+
+// readyPodman makes sure compose works on Podman, in this order: podman-compose when it is
+// installed (or the provider the person chose), else Podman's socket when it answers, else
+// that socket started, else podman-compose installed as root once agreed.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	r: the runtime (Docker needs none of it).
+//
+// Errors:
+//
+//	When none of it works: the message names both fixes.
+func readyPodman(ctx context.Context, r system.Runtime) error {
+	if r != system.Podman || system.PreferPodmanCompose() || socketUp(podmanSocket()) {
+		return nil
+	}
+	start := "systemctl " + strings.Join(socketArgs(), " ")
+	ui.Step(i18n.T("compose.podmanSocketStarting", "command", start))
+	if system.Run(ctx, "", "systemctl", socketArgs()...) == nil && socketUp(podmanSocket()) {
+		return nil
+	}
+	if geteuid() == 0 {
+		ok, err := ConfirmInstall(i18n.T("install.confirmRuntime", "runtime", "podman-compose"))
+		if err != nil {
+			return err
+		}
+		if ok {
+			ui.Step(i18n.T("install.installingRuntime", "runtime", "podman-compose"))
+			if err := installPodmanCompose(ctx); err != nil {
+				ui.Warn(i18n.T("compose.podmanComposeFailed", "error", err))
+			} else if system.PreferPodmanCompose() {
+				return nil
+			}
+		}
+	}
+	return errors.New(i18n.T("compose.podmanNoCompose", "socket", podmanSocket(), "command", start))
 }

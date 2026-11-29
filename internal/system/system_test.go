@@ -3,6 +3,7 @@ package system
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -230,6 +231,12 @@ func TestDetect(t *testing.T) {
 	if got := Detect(context.Background()); got != want {
 		t.Errorf("everything: %+v", got)
 	}
+	// podman-compose installed : "podman compose" is checked through it, as compose runs it
+	t.Setenv("PODMAN_COMPOSE_PROVIDER", "")
+	b.Add(t, "podman-compose", "")
+	if got := Detect(context.Background()); got != want || os.Getenv("PODMAN_COMPOSE_PROVIDER") != "podman-compose" {
+		t.Errorf("podman-compose: %+v", got)
+	}
 	b.Add(t, "docker", `test "$1" = info`)
 	b.Add(t, "podman", `test "$1" = version`)
 	b.Add(t, "kubectl", "exit 1")
@@ -416,5 +423,75 @@ func TestArch(t *testing.T) {
 		if got := Arch(); got != want {
 			t.Errorf("%s: %q", arch, got)
 		}
+	}
+}
+
+// TestInstallPodmanCompose checks podman-compose alone: refused to a user, each family's
+// package (dnf's through the same EPEL fallback as Podman's), and an unknown distribution.
+func TestInstallPodmanCompose(t *testing.T) {
+	quiet(t, false)
+	ctx := context.Background()
+	as(t, false)
+	if err := InstallPodmanCompose(ctx); !errors.Is(err, ErrNeedRoot) {
+		t.Errorf("a user: %v", err)
+	}
+	as(t, true)
+	b := fakebin.New(t)
+	distribution(t, "ID=ubuntu\n")
+	b.Add(t, "apt-get", `test "$1" = install`)
+	if err := InstallPodmanCompose(ctx); err == nil {
+		t.Error("apt-get update failed")
+	}
+	b.Add(t, "apt-get", "")
+	if err := InstallPodmanCompose(ctx); err != nil || !b.Called("apt-get install -y podman-compose") {
+		t.Errorf("apt: %v", err)
+	}
+	distribution(t, "ID=rocky\nID_LIKE=\"rhel centos fedora\"\n")
+	b.Add(t, "dnf", "")
+	if err := InstallPodmanCompose(ctx); err != nil || !b.Called("dnf install -y podman-compose") {
+		t.Errorf("dnf: %v", err)
+	}
+	distribution(t, "ID=opensuse-tumbleweed\nID_LIKE=\"opensuse suse\"\n")
+	b.Add(t, "zypper", "")
+	if err := InstallPodmanCompose(ctx); err != nil || !b.Called("zypper --non-interactive install podman-compose") {
+		t.Errorf("zypper: %v", err)
+	}
+	distribution(t, "ID=alpine\nPRETTY_NAME=Alpine\n")
+	if err := InstallPodmanCompose(ctx); err == nil || !strings.Contains(err.Error(), "Alpine") {
+		t.Errorf("alpine: %v", err)
+	}
+}
+
+// TestPreferPodmanCompose checks the person's provider kept, podman-compose chosen when it is
+// on the PATH, and nothing settled without it.
+func TestPreferPodmanCompose(t *testing.T) {
+	b := fakebin.New(t)
+	t.Setenv("PODMAN_COMPOSE_PROVIDER", "docker-compose")
+	if !PreferPodmanCompose() || os.Getenv("PODMAN_COMPOSE_PROVIDER") != "docker-compose" {
+		t.Error("the person's provider")
+	}
+	t.Setenv("PODMAN_COMPOSE_PROVIDER", "")
+	if PreferPodmanCompose() || os.Getenv("PODMAN_COMPOSE_PROVIDER") != "" {
+		t.Error("none installed")
+	}
+	b.Add(t, "podman-compose", "")
+	if !PreferPodmanCompose() || os.Getenv("PODMAN_COMPOSE_PROVIDER") != "podman-compose" {
+		t.Error("podman-compose")
+	}
+}
+
+// TestPodmanSocketUp checks a socket that accepts and one that is not there.
+func TestPodmanSocketUp(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "podman.sock")
+	if PodmanSocketUp(path) {
+		t.Error("no socket")
+	}
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if !PodmanSocketUp(path) {
+		t.Error("socket")
 	}
 }

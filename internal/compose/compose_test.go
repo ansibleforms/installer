@@ -88,6 +88,11 @@ func newHost(t *testing.T) *host {
 		"data/seed.yaml":           read(t, "seed-7.3.yaml"),
 		"data/mysql/conf.d/my.cnf": "[mysqld]\n",
 	})
+	// compose on Podman through its socket, which answers (readyPodman's own tests say otherwise)
+	t.Setenv("PODMAN_COMPOSE_PROVIDER", "")
+	wasUp, wasInstall, wasConfirm := socketUp, installPodmanCompose, ConfirmInstall
+	socketUp = func(string) bool { return true }
+	t.Cleanup(func() { socketUp, installPodmanCompose, ConfirmInstall = wasUp, wasInstall, wasConfirm })
 	wasSource, wasEuid, wasWait, wasPoll, wasSystemd, wasGID := Source, geteuid, waitApp, pollEvery, systemdDir, socketGID
 	Source, pollEvery, systemdDir = h.repo, 10*time.Millisecond, t.TempDir()+"/"
 	socketGID = func(string) (int, error) { return 998, nil }

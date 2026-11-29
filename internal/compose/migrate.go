@@ -343,6 +343,10 @@ func prepareMigration(ctx context.Context, st *state.State, to string, m Migrati
 func MigrateRunner(ctx context.Context, st *state.State, to string, m Migration) (*MigrationUndo, *Result, error) {
 	r := system.Runtime(st.Runtime)
 	inbound := m.Mode == "inbound"
+	// compose on Podman settled before the files change
+	if err := readyPodman(ctx, r); err != nil {
+		return nil, nil, err
+	}
 	// steps 1 to 3 : the files (prepareMigration)
 	undo, res, next, err := prepareMigration(ctx, st, to, m)
 	if err != nil {

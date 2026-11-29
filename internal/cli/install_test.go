@@ -517,3 +517,20 @@ func TestBuilderChecks(t *testing.T) {
 		t.Errorf("no address unattended: %v", err)
 	}
 }
+
+// TestConfirmPackage checks podman-compose installed unasked with --install-runtime, and
+// asked otherwise, --yes the answer unattended.
+func TestConfirmPackage(t *testing.T) {
+	was := ui.Unattended
+	ui.Unattended = true
+	defer func() { ui.Unattended = was }()
+	if ok, err := confirmPackage(Flags{InstallRuntime: true})("Install?"); !ok || err != nil {
+		t.Errorf("--install-runtime: %v %v", ok, err)
+	}
+	if ok, err := confirmPackage(Flags{Yes: true})("Install?"); !ok || err != nil {
+		t.Errorf("--yes: %v %v", ok, err)
+	}
+	if ok, err := confirmPackage(Flags{})("Install?"); ok || err != nil {
+		t.Errorf("unattended: %v %v", ok, err)
+	}
+}

@@ -102,6 +102,7 @@ func Run(ctx context.Context, command string, f Flags) error {
 	}
 	installerVersion = f.InstallerVersion
 	applyLanguage()
+	compose.ConfirmInstall = confirmPackage(f)
 	ui.Banner(i18n.T("app.title"), i18n.T("app.subtitle", "version", f.InstallerVersion))
 	// install and upgrade ask it as their first step ; the others only when the locale names none
 	wizard := command == "install" || command == "upgrade"

@@ -116,7 +116,8 @@ var (
 	outboundTarget = "203.0.113.1:9"
 )
 
-// composeCmd is the compose command of a runtime, for one project.
+// composeCmd is the compose command of a runtime, for one project: on Podman, through
+// podman-compose when it is installed (system.PreferPodmanCompose).
 //
 // Args:
 //
@@ -128,6 +129,10 @@ var (
 //
 //	The program and all its arguments.
 func composeCmd(r system.Runtime, project string, args ...string) (string, []string) {
+	if r == system.Podman {
+		// podman-compose when it is there, rather than a provider that needs Podman's socket
+		system.PreferPodmanCompose()
+	}
 	return string(r), append([]string{"compose", "-p", project}, args...)
 }
 
@@ -199,6 +204,9 @@ func Project(st *state.State) string {
 //
 //	When compose fails.
 func runCompose(ctx context.Context, st *state.State, args ...string) error {
+	if err := readyPodman(ctx, system.Runtime(st.Runtime)); err != nil {
+		return err
+	}
 	name, all := composeCmd(system.Runtime(st.Runtime), Project(st), args...)
 	return system.Run(ctx, st.Dir, name, all...)
 }
@@ -222,6 +230,10 @@ func runCompose(ctx context.Context, st *state.State, args ...string) error {
 //	When a step fails; the folder is left for a look.
 func Install(ctx context.Context, o Options) (*state.State, *Result, error) {
 	if err := CheckFolder(o.Dir); err != nil {
+		return nil, nil, err
+	}
+	// compose on Podman settled before anything is written
+	if err := readyPodman(ctx, o.Runtime); err != nil {
 		return nil, nil, err
 	}
 	if err := checkContainers(ctx, o.Runtime, o.Name, o.Role); err != nil {

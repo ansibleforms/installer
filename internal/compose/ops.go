@@ -61,6 +61,9 @@ func Backup(ctx context.Context, st *state.State) (string, error) {
 	case RoleBuilder:
 		return "", errors.New(i18n.T("compose.builderNoBackup"))
 	}
+	if err := readyPodman(ctx, system.Runtime(st.Runtime)); err != nil {
+		return "", err
+	}
 	if err := repoComposeName(st.Dir); err != nil {
 		return "", err
 	}
@@ -186,6 +189,10 @@ type Undo struct {
 //	When a step fails.
 func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo, error) {
 	undo := &Undo{Version: st.Version}
+	// compose on Podman settled before the backup and anything changes
+	if err := readyPodman(ctx, system.Runtime(st.Runtime)); err != nil {
+		return nil, err
+	}
 	if err := repoComposeName(st.Dir); err != nil {
 		return nil, err
 	}

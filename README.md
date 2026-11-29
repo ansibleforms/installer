@@ -1,4 +1,4 @@
-# AnsibleForms installer
+# AnsibleForms Installer
 
 [![CI](https://img.shields.io/github/actions/workflow/status/ansibleforms/installer/ci.yml?branch=main&label=CI)](https://github.com/ansibleforms/installer/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
@@ -31,11 +31,12 @@ The first question is what to install: the whole application, or a part that joi
 | Role | What it is | Runs on |
 |---|---|---|
 | Controller | the web interface, its database and its own Runner | Docker, Podman, Kubernetes or native |
-| Runner | an RTE that runs the playbooks of a controller elsewhere, outbound or inbound | Docker, Podman, Kubernetes or native |
-| Builder | the RTE builder, which builds the RTE images a controller defines and pushes them | Docker, Podman or Kubernetes |
+| Runner | the component that runs the playbooks of a controller elsewhere, outbound or inbound | Docker, Podman, Kubernetes or native |
+| Builder | the component that builds the RTE images a controller defines and pushes them to a registry | Docker, Podman or Kubernetes |
 
 A Runner and a Builder ask for the controller's address, then join it with a join token or wait for an admin's approval.
-On Docker and Podman an upgrade writes their compose file again for the new version; on Kubernetes they are the Helm chart's runner and builder modes.
+On Docker and Podman an upgrade writes their compose file again for the new version; on Kubernetes they are the Helm chart's runner and builder modes,
+installed and upgraded through `helm` with the values the installer keeps.
 
 A Builder has a few needs of its own:
 
@@ -44,7 +45,8 @@ A Builder has a few needs of its own:
 - **Kubernetes:** the installer labels its namespace privileged.
 - **Rootless Podman:** it runs as the container's root, privileged in your user namespace only.
 
-On Podman, compose runs through podman-compose when it is installed, else through Podman's socket, which the installer starts.
+On Podman, compose runs through podman-compose when it is installed, else through Podman's socket, which the installer starts,
+or through podman-compose installed by the installer when it runs as root.
 
 ## Versions
 
@@ -54,10 +56,12 @@ Every release on the [Releases](https://github.com/ansibleforms/installer/releas
 
 ## Commands
 
-The install script keeps the binary as `ansibleforms-installer` in `/usr/local/bin` for root, else in `~/.local/bin`.
-Run `ansibleforms-installer --help` for every flag; without a command, the installer installs.
-Through sudo, give its full path, `sudo /usr/local/bin/ansibleforms-installer`: sudo's `secure_path` often leaves out `/usr/local/bin`.
-On Kubernetes, `AF_CHART` installs another chart than the published one: its folder or `.tgz`, or a mirror's address.
+The install script keeps the binary as `ansibleforms-installer`, which installs when run without a command.
+Run `ansibleforms-installer --help` to see every flag.
+
+- **Where:** `/usr/local/bin` for root, else `~/.local/bin`.
+- **With sudo:** give its full path, as sudo's `secure_path` often leaves out `/usr/local/bin`.
+- **Another chart:** on Kubernetes, `AF_CHART` names a chart folder, a `.tgz` or a mirror's address.
 
 | Command | What it does |
 |---|---|

@@ -71,6 +71,35 @@ func TestRunWizardBackToAnsweredLanguage(t *testing.T) {
 	}
 }
 
+// TestRunWizardHelpOfAFlag checks that the help of a question a flag answered is not shown
+// under the next step's question.
+func TestRunWizardHelpOfAFlag(t *testing.T) {
+	p := answering(t, nil)
+	var helps []string
+	ask := p.ask
+	ui.Asker = func(q tui.Question) tui.Answer {
+		helps = append(helps, q.Help)
+		return ask(q)
+	}
+	list := []wstep{
+		{label: "cluster", ask: func() error {
+			ui.Explain("the release's help")
+			_, err := textAgain("given", "Release", "", nil)
+			return err
+		}},
+		{label: "storage", ask: func() error {
+			_, err := choice("", "Storage class", []string{"", "fast"}, "")
+			return err
+		}},
+	}
+	if err := runWizard(list); err != nil {
+		t.Fatal(err)
+	}
+	if len(helps) != 1 || helps[0] != "" {
+		t.Errorf("helps %q", helps)
+	}
+}
+
 // ─── the wizard, answered ─────────────────────────────────────────────────────
 
 // notes73 are release notes of 7.3.0 and of the release before it, a breaking change among

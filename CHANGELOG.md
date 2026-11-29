@@ -31,6 +31,9 @@
   an upgrade put the chart's defaults back for what it set (an external database, resources, a
   volume's size, which a cluster may refuse to change). The installer keeps its path, and an
   upgrade's own `--values` takes its place.
+- **A step's help no longer shows under the next question**: when a flag answered a question, such
+  as `--release`, its help was left for the next one, and the Storage step read "Its name under
+  Connections > Builders."
 - **Compose on Podman works without Podman's socket running**: `podman compose` may pick Docker's
   compose plugin, which fails when Podman's API socket is not running. The installer runs it through
   podman-compose when it is installed (a `PODMAN_COMPOSE_PROVIDER` of your own is kept), else starts

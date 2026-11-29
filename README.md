@@ -44,7 +44,8 @@ A Builder has a few needs of its own:
 - **Kubernetes:** the installer labels its namespace privileged.
 - **Rootless Podman:** it runs as the container's root, privileged in your user namespace only.
 
-On Podman, compose runs through podman-compose when it is installed, else through Podman's socket, which the installer starts.
+On Podman, compose runs through podman-compose when it is installed, else through Podman's socket, which the installer starts,
+or through podman-compose installed by the installer when it runs as root.
 
 ## Versions
 
@@ -54,10 +55,12 @@ Every release on the [Releases](https://github.com/ansibleforms/installer/releas
 
 ## Commands
 
-The install script keeps the binary as `ansibleforms-installer` in `/usr/local/bin` for root, else in `~/.local/bin`.
-Run `ansibleforms-installer --help` for every flag; without a command, the installer installs.
-Through sudo, give its full path, `sudo /usr/local/bin/ansibleforms-installer`: sudo's `secure_path` often leaves out `/usr/local/bin`.
-On Kubernetes, `AF_CHART` installs another chart than the published one: its folder or `.tgz`, or a mirror's address.
+The install script keeps the binary as `ansibleforms-installer`, which installs when run without a command.
+Run `ansibleforms-installer --help` to see every flag.
+
+- **Where:** `/usr/local/bin` for root, else `~/.local/bin`.
+- **With sudo:** give its full path, as sudo's `secure_path` often leaves out `/usr/local/bin`.
+- **Another chart:** on Kubernetes, `AF_CHART` names a chart folder, a `.tgz` or a mirror's address.
 
 | Command | What it does |
 |---|---|

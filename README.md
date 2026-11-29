@@ -5,7 +5,7 @@
 [![Docs](https://img.shields.io/badge/docs-ansibleforms.com-informational)](https://ansibleforms.com)
 
 The installer that sets up [AnsibleForms](https://github.com/ansibleforms/ansibleforms) on a Linux server in one command, written in Go.
-It can install a controller (the main application), or a Runner (the component that runs playbooks), or upgrade them.
+It can install a controller (the main application), a Runner (the component that runs playbooks) or a Builder (the component that builds the RTE images), or upgrade them.
 
 ```bash
 curl -fsSL https://ansibleforms.com/install | sh
@@ -17,12 +17,28 @@ A full-screen wizard asks one question at a time, with Esc to go back and a revi
 
 - **Eleven languages:** the app's languages, taken from the server's locale or chosen first
 - **Release notes first:** breaking changes and deprecations are shown before anything changes
-- **Controller or Runner:** the whole application, or a Runner that joins it with a join token
+- **Controller, Runner or Builder:** the whole application, or a Runner or a Builder that joins it
 - **Docker, Podman, Kubernetes or native:** Compose, the Helm chart, or systemd services, no containers
 - **Container engine included:** installs Docker or Podman when neither is on the server, after asking
 - **Safe upgrades:** backs up the database first and rolls back if the new version does not respond
 - **Finds what is there:** takes over an AnsibleForms installed by hand, by Helm or natively
 - **Unattended mode:** every question has a flag, and `--yes` answers the rest with their defaults
+
+## Roles
+
+The first question is what to install: the whole application, or a part that joins an AnsibleForms installed elsewhere.
+
+| Role | What it is | Runs on |
+|---|---|---|
+| Controller | the web interface, its database and its own Runner | Docker, Podman, Kubernetes or native |
+| Runner | an RTE that runs the playbooks of a controller elsewhere, outbound or inbound | Docker, Podman, Kubernetes or native |
+| Builder | the RTE builder, which builds the RTE images a controller defines and pushes them | Docker, Podman or Kubernetes |
+
+A Runner and a Builder ask for the controller's address and join it with a join token, or wait for an admin's approval.
+A Builder is approved under Connections > Builders; its BuildKit runs rootless in its container, so it is never installed natively.
+On rootless Podman the Builder runs as the container's root in privileged mode: that root is the server user's own id, privileged in its namespace only.
+On Podman, compose runs through podman-compose when it is installed, else through Podman's socket, which the installer starts.
+On Kubernetes they are the Helm chart's runner and builder modes. An upgrade writes their compose file again for the new version.
 
 ## Versions
 
@@ -38,7 +54,7 @@ Through sudo, give its full path, `sudo /usr/local/bin/ansibleforms-installer`: 
 
 | Command | What it does |
 |---|---|
-| `install` | install AnsibleForms, as a controller or a Runner (the default) |
+| `install` | install AnsibleForms, as a controller, a Runner or a Builder (the default) |
 | `upgrade` | upgrade to a newer version, showing its release notes first |
 | `status` | show the installation and its containers or pods |
 | `backup` | back up the database now |

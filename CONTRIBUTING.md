@@ -22,7 +22,7 @@ The installer is one Go program; each package under `internal/` holds one part o
 |---|---|
 | `main.go` | the flags, the help and the start of a command |
 | `internal/cli` | the commands: the install wizard, upgrade, status, backup, uninstall |
-| `internal/compose` | the Docker Compose setups of a controller and of a Runner |
+| `internal/compose` | the Docker Compose setups of a controller, of a Runner and of a Builder |
 | `internal/kube` | the Helm chart on Kubernetes |
 | `internal/releases` | the versions and release notes, read from GitHub |
 | `internal/system` | running commands, finding and installing Docker or Podman |

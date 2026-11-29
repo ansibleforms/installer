@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/ansibleforms/installer/internal/compose"
 	"github.com/ansibleforms/installer/internal/releases"
 	"github.com/ansibleforms/installer/internal/state"
 	"github.com/ansibleforms/installer/internal/system"
@@ -258,35 +260,36 @@ func TestChooseEngine(t *testing.T) {
 	ctx := context.Background()
 	s := fakeServer(t)
 	answering(t, map[string][]tui.Answer{title("install.confirmRuntime", "runtime", title("runtime.podman")): {yes, no}})
-	if v, err := chooseEngine(ctx, Flags{Runtime: "podman"}, system.Tools{}, "", true, false); err != nil || v != "podman" || !s.called("systemInstallPodman") {
+	if v, err := chooseEngine(ctx, Flags{Runtime: "podman"}, system.Tools{}, "", true, compose.RoleController); err != nil || v != "podman" || !s.called("systemInstallPodman") {
 		t.Errorf("podman installed: %q, %v", v, err)
 	}
-	if _, err := chooseEngine(ctx, Flags{Runtime: "podman"}, system.Tools{}, "", true, false); err == nil {
+	if _, err := chooseEngine(ctx, Flags{Runtime: "podman"}, system.Tools{}, "", true, compose.RoleController); err == nil {
 		t.Error("podman declined")
 	}
 	kube := system.Tools{Kubectl: true, Helm: true, Cluster: true}
 	t.Setenv("NATIVE_WHY", "unsupported")
 	for name, c := range map[string]struct {
-		tools  system.Tools
-		runner bool
-		want   string
+		tools system.Tools
+		role  string
+		want  string
 	}{
-		"none, kube":   {kube, false, "kubernetes"},
-		"none, runner": {kube, true, "kubernetes"},
-		"podman only":  {system.Tools{Podman: true, PodmanCompose: true}, false, "podman"},
-		"both":         {system.Tools{Docker: true, DockerCompose: true, Podman: true, PodmanCompose: true}, false, "docker"},
+		"none, kube":    {kube, compose.RoleController, "kubernetes"},
+		"none, runner":  {kube, compose.RoleRunner, "kubernetes"},
+		"none, builder": {kube, compose.RoleBuilder, "kubernetes"},
+		"podman only":   {system.Tools{Podman: true, PodmanCompose: true}, compose.RoleController, "podman"},
+		"both":          {system.Tools{Docker: true, DockerCompose: true, Podman: true, PodmanCompose: true}, compose.RoleController, "docker"},
 	} {
-		v, err := chooseEngine(ctx, Flags{}, c.tools, "", true, c.runner)
+		v, err := chooseEngine(ctx, Flags{}, c.tools, "", true, c.role)
 		if err != nil || v != c.want {
 			t.Errorf("%s: %q, %v", name, v, err)
 		}
 	}
 	answering(t, map[string][]tui.Answer{title("install.runtime"): {pick("docker")}})
-	if v, err := chooseEngine(ctx, Flags{InstallRuntime: true}, system.Tools{}, "", false, false); err != nil || v != "docker" || !s.called("systemInstallDocker") {
+	if v, err := chooseEngine(ctx, Flags{InstallRuntime: true}, system.Tools{}, "", false, compose.RoleController); err != nil || v != "docker" || !s.called("systemInstallDocker") {
 		t.Errorf("docker installed: %q, %v", v, err)
 	}
 	answering(t, map[string][]tui.Answer{title("install.runtime"): {abort}})
-	if _, err := chooseEngine(ctx, Flags{}, system.Tools{}, "", false, false); err == nil {
+	if _, err := chooseEngine(ctx, Flags{}, system.Tools{}, "", false, compose.RoleController); err == nil {
 		t.Error("aborted")
 	}
 	answering(t, map[string][]tui.Answer{})
@@ -399,5 +402,135 @@ func TestInstallUnattended(t *testing.T) {
 	f := Flags{InstallerVersion: "7.3.0", Role: "controller", Mode: "compose", Runtime: "docker", Dir: t.TempDir(), Name: "af", Port: 443, TLS: "off"}
 	if err := install(context.Background(), f); err != nil || !s.called("composeInstall") {
 		t.Errorf("%v, %v", err, s.calls)
+	}
+}
+
+// ─── the RTE builder ──────────────────────────────────────────────────────────
+
+// TestInstallBuilderWizard checks a builder on Docker through its questions : the role, the
+// app's address (its version taken from the app), its folder and name under /opt as root, no
+// port nor mode asked, then one with a join token given ; and a failed installation.
+func TestInstallBuilderWizard(t *testing.T) {
+	s := fakeServer(t)
+	s.app = "7.8.0"
+	t.Setenv("AS_ROOT", "1")
+	p := answering(t, map[string][]tui.Answer{
+		title("install.role"):  {pick("builder")},
+		title("runner.appUrl"): {{Value: "https://app/"}},
+	})
+	if err := install(context.Background(), Flags{InstallerVersion: "7.8.0", Lang: "en"}); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := state.Load()
+	if st.Role != "builder" || st.Version != "7.8.0" || st.Dir != "/opt/ansibleforms-builder" || st.Name != "af-builder" || st.Port != 0 {
+		t.Errorf("state %+v", st)
+	}
+	if p.wasAsked(title("install.port")) || p.wasAsked(title("runner.port")) || p.wasAsked(title("runner.mode")) {
+		t.Errorf("asked %q", p.asked)
+	}
+	s = fakeServer(t)
+	s.app = "7.8.1"
+	answering(t, map[string][]tui.Answer{})
+	if err := install(context.Background(), Flags{InstallerVersion: "7.8.0", Lang: "en", Role: "builder", AppURL: "https://app", JoinToken: "afj_x", Runtime: "docker"}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := state.Load(); st.Version != "7.8.1" {
+		t.Errorf("version of the app : %+v", st)
+	}
+	s = fakeServer(t)
+	s.app = "7.8.0"
+	s.fail["composeInstall"] = errors.New("docker failed")
+	answering(t, map[string][]tui.Answer{})
+	if err := install(context.Background(), Flags{InstallerVersion: "7.8.0", Lang: "en", Role: "builder", AppURL: "https://app"}); err == nil {
+		t.Error("builder failed")
+	}
+}
+
+// TestInstallBuilderKubeAndNative checks a builder on Kubernetes (the chart's builder mode)
+// with a join token and without, a failed helm, and a builder refused directly on this server.
+func TestInstallBuilderKubeAndNative(t *testing.T) {
+	for _, join := range []string{"afj_x", ""} {
+		s := fakeServer(t)
+		s.app = "7.8.0"
+		answering(t, map[string][]tui.Answer{title("runner.appUrl"): {{Value: "https://app"}}})
+		if err := install(context.Background(), Flags{InstallerVersion: "7.8.0", Lang: "en", Role: "builder", Mode: "kubernetes", JoinToken: join}); err != nil || !s.called("kubeInstall") {
+			t.Fatalf("kube builder %q: %v, %v", join, err, s.calls)
+		}
+	}
+	s := fakeServer(t)
+	s.app = "7.8.0"
+	s.fail["kubeInstall"] = errors.New("helm failed")
+	answering(t, map[string][]tui.Answer{})
+	if err := install(context.Background(), Flags{InstallerVersion: "7.8.0", Lang: "en", Role: "builder", Mode: "kubernetes", AppURL: "https://app"}); err == nil {
+		t.Error("kube builder failed")
+	}
+	s = fakeServer(t)
+	if err := install(context.Background(), Flags{InstallerVersion: "7.8.0", Lang: "en", Role: "builder", Mode: "native"}); err == nil || !strings.Contains(err.Error(), "BuildKit") {
+		t.Errorf("native builder: %v", err)
+	}
+	if s.called("nativeInstall") {
+		t.Error("installed natively")
+	}
+}
+
+// TestBuilderChecks checks the builder's own texts and checks : a controller older than
+// 7.8.0 refused, no address unattended, a join token that is none, the native choice greyed
+// out and the Kubernetes one with the builder mode's hint, the review, and the role names.
+func TestBuilderChecks(t *testing.T) {
+	ctx := context.Background()
+	s := fakeServer(t)
+	s.app = "7.7.0"
+	p := &plan{role: "builder", appURL: "https://app", version: releases.Version{Major: 7, Minor: 8}}
+	if err := reachApp(ctx, Flags{}, p); err == nil || !strings.Contains(err.Error(), "7.8.0") {
+		t.Errorf("too old: %v", err)
+	}
+	if err := doBuilder(ctx, &plan{join: "nope"}); err == nil {
+		t.Error("doBuilder: a join token that is none")
+	}
+	if err := doKubeBuilder(ctx, Flags{}, &plan{join: "nope"}); err == nil {
+		t.Error("doKubeBuilder: a join token that is none")
+	}
+	s.tools = system.Tools{Kubectl: true, Helm: true, Cluster: true, Docker: true, DockerCompose: true}
+	answering(t, map[string][]tui.Answer{title("install.runtime"): {pick("kubernetes")}})
+	if v, err := chooseEngine(ctx, Flags{}, s.tools, "", true, compose.RoleBuilder); err != nil || v != "kubernetes" {
+		t.Errorf("engine %q, %v", v, err)
+	}
+	v := releases.Version{Major: 7, Minor: 8}
+	for _, p := range []*plan{
+		{version: v, role: "builder", mode: "kubernetes", join: "afj_x"},
+		{version: v, role: "builder", mode: "compose", runtime: "docker"},
+	} {
+		if len(review(p)) < 5 {
+			t.Errorf("review of %+v", p)
+		}
+	}
+	if roleShort("builder") != "Builder" || roleShort("runner") != "Runner" || roleShort("") != "Controller" {
+		t.Error("roleShort")
+	}
+	if agentKey("builder", "needApp") != "builder.needApp" || agentKey("runner", "needApp") != "runner.needApp" {
+		t.Error("agentKey")
+	}
+	ui.Fullscreen = false
+	ui.Unattended = true
+	defer func() { ui.Unattended = false }()
+	if err := askApp(ctx, Flags{}, &plan{role: "builder"}); err == nil || !strings.Contains(err.Error(), "Builder") {
+		t.Errorf("no address unattended: %v", err)
+	}
+}
+
+// TestConfirmPackage checks podman-compose installed unasked with --install-runtime, and
+// asked otherwise, --yes the answer unattended.
+func TestConfirmPackage(t *testing.T) {
+	was := ui.Unattended
+	ui.Unattended = true
+	defer func() { ui.Unattended = was }()
+	if ok, err := confirmPackage(Flags{InstallRuntime: true})("Install?"); !ok || err != nil {
+		t.Errorf("--install-runtime: %v %v", ok, err)
+	}
+	if ok, err := confirmPackage(Flags{Yes: true})("Install?"); !ok || err != nil {
+		t.Errorf("--yes: %v %v", ok, err)
+	}
+	if ok, err := confirmPackage(Flags{})("Install?"); ok || err != nil {
+		t.Errorf("unattended: %v %v", ok, err)
 	}
 }

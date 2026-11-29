@@ -40,13 +40,19 @@ type Options struct {
 	ExtraValues string
 	// Runner : a Runner alone, the chart's runner mode (runner.enabled), no app nor database
 	Runner *RunnerOptions
+	// Builder : the RTE builder alone, the chart's builder mode (builder.enabled), no app nor
+	// database ; its answers are a Runner's (the app, its name, the join token, the token),
+	// its token and its volume under builder (builder.token, builder.storage)
+	Builder *RunnerOptions
 }
 
 // RunnerOptions are the answers of a Runner on Kubernetes : an RTE alone that dials its app.
+// A builder, which dials its app the same way, takes the same answers.
 type RunnerOptions struct {
 	// AppURL is the app's address as people open it (https://forms.example.com).
 	AppURL string
-	// Name is its runner's name under Connections > Runners (the release's name).
+	// Name is its runner's name under Connections > Runners (a builder's under Connections >
+	// Builders), the release's name.
 	Name string
 	// JoinToken approves it at once ; empty, it waits for an admin's approval.
 	JoinToken string
@@ -108,18 +114,31 @@ func values(o Options) []byte {
 		}
 		return m
 	}
-	if r := o.Runner; r != nil {
-		runner := map[string]any{"enabled": true, "appUrl": r.AppURL, "name": r.Name, "appTlsVerify": !r.TrustAppCert}
+	// a Runner (runner.enabled) or a builder (builder.enabled) : the app it dials, its name,
+	// its join token and the trust of the app's certificate under its own key
+	agent := func(r *RunnerOptions) map[string]any {
+		m := map[string]any{"enabled": true, "appUrl": r.AppURL, "name": r.Name, "appTlsVerify": !r.TrustAppCert}
 		if r.JoinToken != "" {
-			runner["joinToken"] = r.JoinToken
+			m["joinToken"] = r.JoinToken
 		}
+		return m
+	}
+	if r := o.Runner; r != nil {
 		v := map[string]any{
-			"runner":       runner,
+			"runner":       agent(r),
 			"applications": map[string]any{"rte": map[string]any{"token": r.Token}},
 			"storages":     map[string]any{"server": storage()},
 		}
 		head := []byte("# Chart values written by the AnsibleForms installer for a Runner; the upgrades apply them again.\n")
 		body, _ := yaml.Marshal(v)
+		return append(head, body...)
+	}
+	if r := o.Builder; r != nil {
+		// its token and its volume (its spool and BuildKit's cache) are the builder mode's own
+		b := agent(r)
+		b["token"], b["storage"] = r.Token, storage()
+		head := []byte("# Chart values written by the AnsibleForms installer for an RTE builder; the upgrades apply them again.\n")
+		body, _ := yaml.Marshal(map[string]any{"builder": b})
 		return append(head, body...)
 	}
 	v := map[string]any{
@@ -200,6 +219,10 @@ func Install(ctx context.Context, o Options) (*state.State, error) {
 	if o.Runner != nil {
 		// a Runner serves nothing : its address is the app's it dials
 		st.Role, st.URL = "runner", o.Runner.AppURL
+	}
+	if o.Builder != nil {
+		// nor does a builder
+		st.Role, st.URL = "builder", o.Builder.AppURL
 	}
 	data := values(o)
 	if err := os.MkdirAll(filepath.Dir(st.ValuesFile), 0o700); err != nil {
@@ -307,7 +330,8 @@ func Backup(ctx context.Context, st *state.State) (string, error) {
 	return dump, nil
 }
 
-// Upgrade moves the release to another chart version (the app's), after a backup.
+// Upgrade moves the release to another chart version (the app's), after a backup of a
+// controller's database (a Runner and a builder have none: their controller holds the data).
 //
 // Args:
 //
@@ -323,11 +347,14 @@ func Backup(ctx context.Context, st *state.State) (string, error) {
 //
 //	When helm fails.
 func Upgrade(ctx context.Context, st *state.State, to string) (string, error) {
-	dump, err := Backup(ctx, st)
-	if err != nil {
-		return "", err
+	dump := ""
+	if st.Role != "runner" && st.Role != "builder" {
+		var err error
+		if dump, err = Backup(ctx, st); err != nil {
+			return "", err
+		}
+		ui.Done(i18n.T("compose.backedUp", "file", dump))
 	}
-	ui.Done(i18n.T("compose.backedUp", "file", dump))
 	ui.Step(i18n.T("kube.upgrading", "release", st.Release, "version", to))
 	if err := system.Run(ctx, "", "helm", helmArgs(st, to, "")...); err != nil {
 		return dump, chartHint(err, to)

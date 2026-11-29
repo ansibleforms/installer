@@ -243,3 +243,42 @@ func TestStatusUninstall(t *testing.T) {
 		t.Error("helm failed")
 	}
 }
+
+// TestValuesBuilder checks a builder's values : the chart's builder mode with the app it
+// dials, its name and its certificate checked, no join token when none was given, its token
+// and its volume, and nothing of the app nor of a Runner.
+func TestValuesBuilder(t *testing.T) {
+	data := values(Options{StorageClass: "fast", Builder: &RunnerOptions{AppURL: "https://forms.example.com", Name: "ansibleforms-builder", Token: "t0123456789abcdef"}})
+	var v map[string]any
+	if err := yaml.Unmarshal(data, &v); err != nil {
+		t.Fatal(err)
+	}
+	b := v["builder"].(map[string]any)
+	if b["enabled"] != true || b["appUrl"] != "https://forms.example.com" || b["name"] != "ansibleforms-builder" || b["appTlsVerify"] != true || b["joinToken"] != nil || b["token"] != "t0123456789abcdef" {
+		t.Fatalf("builder values = %v", b)
+	}
+	if st := b["storage"].(map[string]any); st["className"] != "fast" || st["accessMode"] != "ReadWriteOnce" {
+		t.Fatalf("builder storage = %v", st)
+	}
+	if len(v) != 1 || !strings.Contains(string(data), "for an RTE builder") {
+		t.Fatalf("a builder only: %s", data)
+	}
+}
+
+// TestInstallUpgradeAgents checks a builder installed (its role and the app it dials), and
+// a Runner's and a builder's upgrade, which back up no database.
+func TestInstallUpgradeAgents(t *testing.T) {
+	b := cluster(t)
+	ctx := context.Background()
+	st, err := Install(ctx, Options{Version: "7.8.0", Namespace: "b", Release: "bld", Builder: &RunnerOptions{AppURL: "https://app"}})
+	if err != nil || st.Role != "builder" || st.URL != "https://app" {
+		t.Fatalf("builder %+v, %v", st, err)
+	}
+	b.Add(t, "kubectl", "exit 1")
+	for _, role := range []string{"runner", "builder"} {
+		st.Role, st.Version = role, "7.8.0"
+		if dump, err := Upgrade(ctx, st, "7.9.0"); err != nil || dump != "" || st.Version != "7.9.0" {
+			t.Errorf("%s: %q, %v", role, dump, err)
+		}
+	}
+}

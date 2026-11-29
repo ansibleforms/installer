@@ -28,8 +28,8 @@ const (
 type State struct {
 	// Mode is compose, kubernetes or native.
 	Mode Mode `json:"mode"`
-	// Role is controller (the app, its database and a local RTE) or runner (an RTE alone,
-	// for a controller elsewhere).
+	// Role is controller (the app, its database and a local RTE), runner (an RTE alone, for a
+	// controller elsewhere) or builder (the RTE builder alone, for a controller elsewhere).
 	Role string `json:"role"`
 	// Version is the AnsibleForms version installed.
 	Version string `json:"version"`

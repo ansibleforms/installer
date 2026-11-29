@@ -1,0 +1,18 @@
+[
+  {
+    "Id": "fff666",
+    "Name": "/af-builder",
+    "Config": {
+      "Image": "ghcr.io/ansibleforms/ansibleforms-rte-builder:7.8.0",
+      "Labels": {
+        "com.docker.compose.project": "af-builder",
+        "com.docker.compose.project.working_dir": "{{DIR}}",
+        "com.docker.compose.project.config_files": "{{DIR}}/docker-compose.yml",
+        "com.docker.compose.service": "builder"
+      },
+      "Env": ["CONTROLLER_URL=https://forms.example.com", "PORT=8000"]
+    },
+    "State": {"Status": "running"},
+    "NetworkSettings": {"Ports": {}}
+  }
+]

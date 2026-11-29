@@ -181,14 +181,14 @@ func seedAction(current, next, previous string) string {
 //
 // Returns:
 //
-//	What changes; nil for a Runner (its files are the installer's own).
+//	What changes; nil for a Runner or a builder (its files are the installer's own).
 //
 // Errors:
 //
 //	When the files cannot be fetched, the .env cannot be read, or the database cannot be
 //	asked which users it has on mysql_native_password (a move to a MySQL without it).
 func Prepare(ctx context.Context, st *state.State, to string) (*Prep, error) {
-	if st.Role == RoleRunner {
+	if agent(st.Role) {
 		return nil, nil
 	}
 	old, err := os.ReadFile(filepath.Join(st.Dir, ".env"))

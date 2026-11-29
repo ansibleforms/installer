@@ -1,6 +1,6 @@
 // Command ansibleforms-installer installs, upgrades and looks after AnsibleForms on a
 // server: Docker Compose on Docker or Podman, or the Helm chart on Kubernetes; a controller
-// (the whole application) or an RTE runner for a controller elsewhere.
+// (the whole application), an RTE runner or the RTE builder for a controller elsewhere.
 //
 //	curl -fsSL https://ansibleforms.com/install | sh
 //	ansibleforms-installer [command] [flags]
@@ -70,7 +70,7 @@ func main() {
 	var o cli.Flags
 	flag.StringVar(&o.Lang, "lang", "", "language: ca de en es fr it ja nl pl pt zh")
 	flag.StringVar(&o.Version, "version", "", "AnsibleForms version to install or upgrade to (default: this installer's)")
-	flag.StringVar(&o.Role, "role", "", "controller or runner")
+	flag.StringVar(&o.Role, "role", "", "controller, runner or builder")
 	flag.StringVar(&o.Mode, "mode", "", "compose, kubernetes or native")
 	flag.StringVar(&o.Runtime, "runtime", "", "docker or podman (compose)")
 	flag.BoolVar(&o.InstallRuntime, "install-runtime", false, "install Docker or Podman when missing, without asking")
@@ -81,8 +81,8 @@ func main() {
 	flag.StringVar(&o.Cert, "cert", "", "certificate file (--tls own)")
 	flag.StringVar(&o.Key, "key", "", "key file (--tls own)")
 	flag.StringVar(&o.AdminPassword, "admin-password", "", "first admin password (default: generated)")
-	flag.StringVar(&o.JoinToken, "join", "", "a join token that approves the Runner at once, for unattended installs (runner)")
-	flag.StringVar(&o.AppURL, "app-url", "", "the app's address, https://forms.example.com (runner)")
+	flag.StringVar(&o.JoinToken, "join", "", "a join token that approves the Runner or the builder at once, for unattended installs (runner, builder)")
+	flag.StringVar(&o.AppURL, "app-url", "", "the app's address, https://forms.example.com (runner, builder)")
 	flag.StringVar(&o.RunnerMode, "runner-mode", "", "outbound (the RTE dials the app) or inbound (the app dials the RTE) (runner)")
 	flag.StringVar(&o.Host, "host", "", "this server's address the app dials (inbound runner)")
 	flag.StringVar(&o.Namespace, "namespace", "", "Kubernetes namespace (default ansibleforms)")

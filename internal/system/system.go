@@ -10,10 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // ─── running commands ─────────────────────────────────────────────────────────
@@ -307,6 +309,8 @@ func Detect(ctx context.Context) Tools {
 		_, err := Output(ctx, "", "podman", "version", "--format", "{{.Client.Version}}")
 		t.Podman = err == nil
 		if t.Podman {
+			// the provider the installer's compose commands run (PreferPodmanCompose)
+			PreferPodmanCompose()
 			_, err = Output(ctx, "", "podman", "compose", "version")
 			t.PodmanCompose = err == nil
 		}
@@ -456,18 +460,103 @@ func InstallPodman(ctx context.Context) error {
 		if err := Run(ctx, "", "dnf", "install", "-y", "podman"); err != nil {
 			return err
 		}
-		// podman-compose is in Fedora itself, and in EPEL on RHEL and its rebuilds
-		if err := Run(ctx, "", "dnf", "install", "-y", "podman-compose"); err != nil {
-			if err2 := Run(ctx, "", "dnf", "install", "-y", "epel-release"); err2 != nil {
-				return fmt.Errorf("podman-compose is in EPEL, which could not be enabled: %w", err2)
-			}
-			return Run(ctx, "", "dnf", "install", "-y", "podman-compose")
-		}
-		return nil
+		return dnfPodmanCompose(ctx)
 	case "zypper":
 		return Run(ctx, "", "zypper", "--non-interactive", "install", "podman", "podman-compose")
 	}
 	return fmt.Errorf("installing Podman on %s is not supported: install podman and podman-compose, then run the installer again", osr.Name)
+}
+
+// InstallPodmanCompose installs podman-compose alone from the distribution's packages, for a
+// Podman that has none (its compose would otherwise need Podman's API socket).
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//
+// Errors:
+//
+//	When not root, the distribution is not known, or a step fails.
+func InstallPodmanCompose(ctx context.Context) error {
+	if !IsRoot() {
+		return ErrNeedRoot
+	}
+	osr := ReadOSRelease()
+	switch osr.Family() {
+	case "apt":
+		if err := Run(ctx, "", "apt-get", "update"); err != nil {
+			return err
+		}
+		return Run(ctx, "", "apt-get", "install", "-y", "podman-compose")
+	case "dnf":
+		return dnfPodmanCompose(ctx)
+	case "zypper":
+		return Run(ctx, "", "zypper", "--non-interactive", "install", "podman-compose")
+	}
+	return fmt.Errorf("installing podman-compose on %s is not supported: install it, then run the installer again", osr.Name)
+}
+
+// dnfPodmanCompose installs podman-compose with dnf: from Fedora itself, or from EPEL on RHEL
+// and its rebuilds, EPEL enabled first when the package is not found.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//
+// Errors:
+//
+//	When EPEL cannot be enabled, or the package cannot be installed.
+func dnfPodmanCompose(ctx context.Context) error {
+	if err := Run(ctx, "", "dnf", "install", "-y", "podman-compose"); err != nil {
+		if err2 := Run(ctx, "", "dnf", "install", "-y", "epel-release"); err2 != nil {
+			return fmt.Errorf("podman-compose is in EPEL, which could not be enabled: %w", err2)
+		}
+		return Run(ctx, "", "dnf", "install", "-y", "podman-compose")
+	}
+	return nil
+}
+
+// ─── Podman's compose provider ────────────────────────────────────────────────
+
+// podmanComposeProvider is the variable that tells "podman compose" which provider to run.
+const podmanComposeProvider = "PODMAN_COMPOSE_PROVIDER"
+
+// PreferPodmanCompose makes "podman compose" run podman-compose when it is installed, as
+// Podman may pick Docker's compose plugin first, which needs Podman's API socket running. The
+// variable is set in the installer's own environment, so every command it runs inherits it ;
+// one the person set already is left as it is.
+//
+// Returns:
+//
+//	True when the provider is settled (the person's own, or podman-compose) ; false when
+//	Podman picks it, which may need its socket.
+func PreferPodmanCompose() bool {
+	if os.Getenv(podmanComposeProvider) != "" {
+		return true
+	}
+	if !Has("podman-compose") {
+		return false
+	}
+	_ = os.Setenv(podmanComposeProvider, "podman-compose")
+	return true
+}
+
+// PodmanSocketUp tells whether Podman's API socket answers.
+//
+// Args:
+//
+//	path: the socket (/run/user/1000/podman/podman.sock).
+//
+// Returns:
+//
+//	True when a connection to it is accepted.
+func PodmanSocketUp(path string) bool {
+	c, err := net.DialTimeout("unix", path, 2*time.Second)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
 }
 
 // ─── packages and services ────────────────────────────────────────────────────

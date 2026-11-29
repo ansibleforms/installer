@@ -162,3 +162,32 @@ func TestUnreadable(t *testing.T) {
 		t.Errorf("under a file: %q", p)
 	}
 }
+
+// a builder the installer set up on Docker (its one container named as its instance, no port
+// on the host), taken over ; then one whose .env lacks what the installer's builder file has
+func TestFindBuilderOnly(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{
+		"docker-compose.yml": "# AnsibleForms RTE builder, written by the AnsibleForms installer.\nservices:\n  builder:\n    container_name: af-builder\n",
+		".env":               "CONTROLLER_URL=https://forms.example.com\nRTE_NAME=af-builder\nRTE_TOKEN=0123456789abcdef0123\n",
+	})
+	f := &fake{t: t, has: map[string]bool{"docker": true}, out: map[string]string{
+		"docker ps -a -q --no-trunc": "fff666",
+		"docker inspect":             fixture(t, "docker-inspect-builder.json", "{{DIR}}", dir),
+	}}
+	got := find(context.Background(), f.env())
+	if len(got) != 1 {
+		t.Fatalf("found %+v, want 1", got)
+	}
+	i := got[0]
+	if i.Engine != Docker || i.Role != RoleBuilder || i.Version != "7.8.0" || !i.Running || i.Name != "af-builder" || i.Port != 0 || !i.Adoptable() {
+		t.Fatalf("found %+v", i)
+	}
+	if st := i.State(); st.Mode != state.Compose || st.Role != RoleBuilder || st.Name != "af-builder" || st.Project != "" {
+		t.Errorf("state: %+v", st)
+	}
+	write(t, dir, map[string]string{".env": "RTE_NAME=af-builder\n"})
+	if got := find(context.Background(), f.env()); len(got) != 1 || got[0].Problem != BuilderLayout {
+		t.Fatalf("found %+v, want %s", got, BuilderLayout)
+	}
+}

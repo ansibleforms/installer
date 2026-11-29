@@ -39,6 +39,7 @@ const (
 const (
 	RoleController = "controller"
 	RoleRunner     = "runner"
+	RoleBuilder    = "builder"
 )
 
 // Why an installation cannot be taken over; "" when it can. The installer explains each one
@@ -56,6 +57,8 @@ const (
 	ExternalDB = "externalDb"
 	// a Runner on compose that the installer did not set up
 	RunnerLayout = "runnerLayout"
+	// an RTE builder on compose that the installer did not set up
+	BuilderLayout = "builderLayout"
 	// systemd services that are not the installer's layout (releases/, current, app.env)
 	NativeLayout = "nativeLayout"
 	// on Kubernetes, not a release of the ansibleforms chart (or helm is missing here)
@@ -72,7 +75,8 @@ const (
 type Install struct {
 	// Engine is docker, podman, kubernetes, systemd or none.
 	Engine string
-	// Role is controller (the app, its database and an RTE) or runner (an RTE alone).
+	// Role is controller (the app, its database and an RTE), runner (an RTE alone) or builder
+	// (the RTE builder alone).
 	Role string
 	// Version is the AnsibleForms version (7.2.0), "" when it could not be read.
 	Version string
@@ -409,10 +413,10 @@ func fullVersion(s string) string {
 	return m[1]
 }
 
-// imageKind tells whether an image is the app's or an RTE's: the last part of its repository
-// is ansibleforms (ghcr.io/ansibleforms/ansibleforms, ansibleguy/ansibleforms of before) or
-// starts with ansibleforms-rte. Another image whose name only contains the word (a MySQL
-// image of its own, ansibleforms-mysql) is neither.
+// imageKind tells whether an image is the app's, the RTE builder's or an RTE's: the last part
+// of its repository is ansibleforms (ghcr.io/ansibleforms/ansibleforms, ansibleguy/ansibleforms
+// of before), ansibleforms-rte-builder, or starts with ansibleforms-rte. Another image whose
+// name only contains the word (a MySQL image of its own, ansibleforms-mysql) is none.
 //
 // Args:
 //
@@ -420,13 +424,15 @@ func fullVersion(s string) string {
 //
 // Returns:
 //
-//	"app", "rte" or "".
+//	"app", "builder", "rte" or "".
 func imageKind(image string) string {
 	repo, _ := splitImage(image)
 	last := strings.ToLower(repo[strings.LastIndex(repo, "/")+1:])
 	switch {
 	case last == "ansibleforms":
 		return "app"
+	case last == "ansibleforms-rte-builder":
+		return "builder"
 	case strings.HasPrefix(last, "ansibleforms-rte"):
 		return "rte"
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -87,6 +88,7 @@ var chartRe = regexp.MustCompile(`^(.+)-v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)
 func kubernetes(ctx context.Context, env Env) []Install {
 	var found []Install
 	byRelease := map[string]int{} // namespace/release -> index in found
+	kinds := map[int][]string{}   // a release's index in found -> the kinds of its workloads
 	if env.Has("helm") {
 		if out, err := env.run(ctx, "helm", "list", "--all-namespaces", "--all", "--output", "json"); err == nil {
 			var list []release
@@ -136,6 +138,7 @@ func kubernetes(ctx context.Context, env Env) []Install {
 				instance := md.Labels["app.kubernetes.io/instance"]
 				if n, ok := byRelease[md.Namespace+"/"+instance]; ok && instance != "" {
 					found[n].Workloads = append(found[n].Workloads, name)
+					kinds[n] = append(kinds[n], kind)
 					continue
 				}
 				// workloads of one instance (the same label) together, else each alone
@@ -155,8 +158,8 @@ func kubernetes(ctx context.Context, env Env) []Install {
 					found[n].Running = found[n].Running || item.Status.ReadyReplicas > 0
 					continue
 				}
-				role := RoleController
-				if kind != "app" {
+				role := map[string]string{"app": RoleController, "builder": RoleBuilder}[kind]
+				if role == "" {
 					role = RoleRunner
 				}
 				// rendered from the chart (managed-by Helm) with no Helm release : Argo CD, which
@@ -174,9 +177,16 @@ func kubernetes(ctx context.Context, env Env) []Install {
 		}
 	}
 	// every one has a version or a problem: a release's version falls back to its chart's,
-	// and a workload alone is never taken over
+	// and a workload alone is never taken over. A release of the chart's runner or builder
+	// mode runs no app : its role is its workloads'.
 	for n := range found {
 		sort.Strings(found[n].Workloads)
+		if k := kinds[n]; len(k) > 0 && !slices.Contains(k, "app") {
+			found[n].Role = RoleRunner
+			if slices.Contains(k, "builder") {
+				found[n].Role = RoleBuilder
+			}
+		}
 	}
 	return found
 }

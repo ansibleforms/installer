@@ -83,6 +83,9 @@ func upgrade(ctx context.Context, f Flags) error {
 	if st.Role == compose.RoleRunner {
 		ui.Warn(i18n.T("upgrade.runnerOrder"))
 	}
+	if st.Role == compose.RoleBuilder {
+		ui.Warn(i18n.T("upgrade.builderOrder"))
+	}
 
 	labels := func() []string {
 		l := []string{stepName("version"), stepName("notes"), stepName("upgrade")}
@@ -135,7 +138,7 @@ func upgrade(ctx context.Context, f Flags) error {
 	// a controller on compose : the keys the new version's .env adds and its seed, shown
 	// before anything changes ; database settings it lacks stop the upgrade here
 	var prep *compose.Prep
-	if st.Mode == state.Compose && st.Role != compose.RoleRunner {
+	if st.Mode == state.Compose && st.Role != compose.RoleRunner && st.Role != compose.RoleBuilder {
 		if prep, err = composePrepare(ctx, st, to.String()); err != nil {
 			return err
 		}
@@ -428,10 +431,7 @@ func status(ctx context.Context) error {
 //
 //	When it cannot be read.
 func statusManaged(ctx context.Context, st *state.State) error {
-	role := i18n.T("install.roleControllerShort")
-	if st.Role == compose.RoleRunner {
-		role = i18n.T("install.roleRunnerShort")
-	}
+	role := roleShort(st.Role)
 	mode := map[state.Mode]string{state.Compose: "Docker Compose", state.Kubernetes: i18n.T("install.modeKubernetesShort"), state.Native: i18n.T("install.modeNativeShort")}[st.Mode]
 	ui.Line(i18n.T("status.summary", "role", role, "mode", mode, "version", st.Version))
 	if st.Mode == state.Kubernetes {

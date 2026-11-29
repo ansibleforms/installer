@@ -54,12 +54,14 @@ type State struct {
 	// with the installer's Runner layout, keeping its runner's name and token, then clears it.
 	DatabaseMode bool `json:"databaseMode,omitempty"`
 
-	// Kubernetes : the namespace, the Helm release, the values file the installer wrote and
-	// the address the ingress serves.
-	Namespace  string `json:"namespace,omitempty"`
-	Release    string `json:"release,omitempty"`
-	ValuesFile string `json:"valuesFile,omitempty"`
-	URL        string `json:"url,omitempty"`
+	// Kubernetes : the namespace, the Helm release, the values file the installer wrote, the
+	// person's own values file (--values, applied after it on every upgrade too) and the
+	// address the ingress serves.
+	Namespace   string `json:"namespace,omitempty"`
+	Release     string `json:"release,omitempty"`
+	ValuesFile  string `json:"valuesFile,omitempty"`
+	ExtraValues string `json:"extraValues,omitempty"`
+	URL         string `json:"url,omitempty"`
 }
 
 // ErrNone says nothing was installed by the installer on this server (for this user).

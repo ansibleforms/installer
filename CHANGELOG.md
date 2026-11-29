@@ -38,6 +38,10 @@
 
 ### Fixed
 
+- **An upgrade on Docker and Podman leaves MySQL's files to MySQL**: when the new version added a
+  file to `data`, the installer gave the whole folder to uid 1000, `data/mysql/db` included, and the
+  running MySQL could no longer write its redo log, nor delete its tables on a rollback's restore.
+  Only the files added, and the folders made for them, are given to the containers' user now.
 - **Keeping the data on Kubernetes keeps it**: an uninstall that kept the data still deleted the
   volumes and the keys Secret. From chart 7.9.0 the chart keeps them, and the installer lists what
   stayed with the command that deletes it. Installing the same release again reuses them, a Runner's

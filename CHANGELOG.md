@@ -30,6 +30,9 @@
 
 ### Fixed
 
+- **A failed upgrade's rollback restores the database**: the backup held MySQL's GTID state, which
+  the same MySQL refused to take back (`GTID_PURGED cannot be changed`), so the rollback stopped
+  with the app down. Backups are now made without it, on Docker, Podman and Kubernetes.
 - **Keeping the data on Kubernetes keeps it**: an uninstall that kept the data still deleted the
   volumes and the keys Secret. From chart 7.9.0 the chart keeps them, and the installer lists what
   stayed with the command that deletes it. Installing the same release again reuses them, a Runner's

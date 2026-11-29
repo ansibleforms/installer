@@ -51,6 +51,7 @@ Every release on the [Releases](https://github.com/ansibleforms/installer/releas
 The install script keeps the binary as `ansibleforms-installer` in `/usr/local/bin` for root, else in `~/.local/bin`.
 Run `ansibleforms-installer --help` for every flag; without a command, the installer installs.
 Through sudo, give its full path, `sudo /usr/local/bin/ansibleforms-installer`: sudo's `secure_path` often leaves out `/usr/local/bin`.
+On Kubernetes, `AF_CHART` installs another chart than the published one: its folder or `.tgz`, or a mirror's address.
 
 | Command | What it does |
 |---|---|

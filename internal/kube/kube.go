@@ -22,6 +22,20 @@ import (
 // Chart is the chart's OCI address; its versions follow the app's (7.3.0).
 const Chart = "oci://ghcr.io/ansibleforms/charts/ansibleforms"
 
+// chart is the chart helm installs from : AF_CHART (a chart folder or .tgz, a test build of
+// the chart or a copy for an air-gapped cluster, or another address such as a mirror), else
+// the published one. Helm ignores the version for a chart folder or file.
+//
+// Returns:
+//
+//	The chart's folder, file or address.
+func chart() string {
+	if c := os.Getenv("AF_CHART"); c != "" {
+		return c
+	}
+	return Chart
+}
+
 // Options are the answers of a Kubernetes installation.
 type Options struct {
 	Version   string
@@ -181,7 +195,7 @@ func valuesPath(release string) string {
 //	The arguments.
 func helmArgs(st *state.State, version string, extra string) []string {
 	args := []string{
-		"upgrade", "--install", st.Release, Chart, "--version", version,
+		"upgrade", "--install", st.Release, chart(), "--version", version,
 		"--namespace", st.Namespace, "--create-namespace",
 		"--values", st.ValuesFile, "--wait", "--timeout", "15m",
 	}

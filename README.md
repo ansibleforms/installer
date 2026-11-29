@@ -35,7 +35,7 @@ The first question is what to install: the whole application, or a part that joi
 | Builder | the RTE builder, which builds the RTE images a controller defines and pushes them | Docker, Podman or Kubernetes |
 
 A Runner and a Builder ask for the controller's address, then join it with a join token or wait for an admin's approval.
-On Kubernetes they install as the Helm chart's runner and builder modes, and an upgrade writes their compose file again for the new version.
+On Docker and Podman an upgrade writes their compose file again for the new version; on Kubernetes they are the Helm chart's runner and builder modes.
 
 A Builder has a few needs of its own:
 

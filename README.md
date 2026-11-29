@@ -36,6 +36,7 @@ The first question is what to install: the whole application, or a part that joi
 
 A Runner and a Builder ask for the controller's address and join it with a join token, or wait for an admin's approval.
 A Builder is approved under Connections > Builders; its BuildKit runs rootless in its container, so it is never installed natively.
+On rootless Podman the Builder runs as the container's root in privileged mode: that root is the server user's own id, privileged in its namespace only.
 On Kubernetes they are the Helm chart's runner and builder modes. An upgrade writes their compose file again for the new version.
 
 ## Versions

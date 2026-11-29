@@ -54,6 +54,7 @@
   "compose.secrets": "正在生成密码和密钥",
   "compose.selfSigned": "正在为此服务器创建自签名证书",
   "compose.pulling": "正在拉取镜像",
+  "compose.pullFailed": "部分镜像未能拉取，将使用本服务器上的镜像：{error}",
   "compose.starting": "正在启动容器",
   "compose.waiting": "正在等待 AnsibleForms 响应",
   "compose.waitingRunner": "正在等待运行器就绪",

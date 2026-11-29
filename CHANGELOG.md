@@ -8,11 +8,15 @@
   a controller defines, on Docker, Podman or Kubernetes (the chart's builder mode). Asked like a
   Runner: the controller's address, its name, a join token or an admin's approval under
   Connections > Builders, and the controller's certificate. Its compose file runs it with the
-  security options its rootless BuildKit needs and a volume of its own. An upgrade writes it again
-  for the new version, and a Builder installed by the installer is found and taken over.
+  security options its rootless BuildKit needs and a volume of its own. On rootless Podman it runs
+  as the container's root in privileged mode, which is the server user's own id and privileged in
+  that user's namespace only. An upgrade writes it again for the new version, and a Builder
+  installed by the installer is found and taken over.
 
 ### Changed
 
+- **Podman goes on past images it cannot pull**: an image only on the server, such as a test build,
+  is warned about and used, as Docker already does.
 - **The RTE is the Runner written in Go, on Docker and Podman**: it starts each playbook in a
   container of its own from `ansibleforms-rte-full`, through the engine's socket, which gives it
   that engine's rights on the server. An upgrade switches an existing RTE in place, under the same

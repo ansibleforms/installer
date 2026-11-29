@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ansibleforms/installer/internal/system"
 )
 
 // builderCompose is a builder's compose file: the builder alone, with the security options
@@ -29,7 +31,7 @@ services:
     image: {{IMAGE}}
     container_name: {{NAME}}
     restart: unless-stopped
-    security_opt:
+{{ROOTLESS}}    security_opt:
       - seccomp=unconfined
       - apparmor=unconfined
     env_file:
@@ -49,6 +51,18 @@ volumes:
   work:
 `
 
+// builderRootless is what a builder's compose file adds under rootless Podman: the container's
+// root, privileged. rootlesskit cannot map the image's subordinate ids in the user namespace
+// rootless Podman already made, so the builder, run as its root, starts BuildKit directly.
+// That root is the host user's own unprivileged id, and privileged grants capabilities only in
+// that user's namespace: the container gets nothing on the host its user does not have.
+const builderRootless = `    # rootless Podman : the container's root is this server's user, privileged in its user
+    # namespace only ; the builder starts its BuildKit directly as that root (rootlesskit
+    # cannot map ids again inside that namespace)
+    user: "0:0"
+    privileged: true
+`
+
 // BuilderImage is the RTE builder's image : AF_BUILDER_IMAGE (a mirror, a test build), else
 // the published one at the version.
 //
@@ -66,18 +80,39 @@ func BuilderImage(version string) string {
 	return "ghcr.io/ansibleforms/ansibleforms-rte-builder:" + version
 }
 
-// builderComposeFor is a builder's compose file for a version and an instance.
+// rootlessPodman tells whether a runtime is rootless Podman: Podman run by a user other than
+// root, as findEngine tells it for a runner's socket.
+//
+// Args:
+//
+//	r: the runtime.
+//
+// Returns:
+//
+//	True for Podman when the installer does not run as root.
+func rootlessPodman(r system.Runtime) bool {
+	return r == system.Podman && geteuid() != 0
+}
+
+// builderComposeFor is a builder's compose file for a version, an instance and a runtime: under
+// rootless Podman its container runs as its root, privileged (builderRootless) ; Docker and
+// rootful Podman as the image's user.
 //
 // Args:
 //
 //	version: the AnsibleForms version.
 //	name: the instance's name.
+//	r: the runtime.
 //
 // Returns:
 //
 //	The compose file.
-func builderComposeFor(version, name string) string {
-	return strings.NewReplacer("{{IMAGE}}", BuilderImage(version), "{{NAME}}", name).Replace(builderCompose)
+func builderComposeFor(version, name string, r system.Runtime) string {
+	rootless := ""
+	if rootlessPodman(r) {
+		rootless = builderRootless
+	}
+	return strings.NewReplacer("{{IMAGE}}", BuilderImage(version), "{{NAME}}", name, "{{ROOTLESS}}", rootless).Replace(builderCompose)
 }
 
 // writeBuilder writes a builder's files: its compose file, and its .env with the controller's
@@ -119,7 +154,7 @@ func writeBuilder(o Options) (*Result, error) {
 	for _, f := range []struct {
 		name, content string
 		mode          os.FileMode
-	}{{"docker-compose.yml", builderComposeFor(o.Version, o.Name), 0o644}, {".env", strings.Join(lines, "\n") + "\n", 0o600}} {
+	}{{"docker-compose.yml", builderComposeFor(o.Version, o.Name, o.Runtime), 0o644}, {".env", strings.Join(lines, "\n") + "\n", 0o600}} {
 		if err := os.WriteFile(filepath.Join(o.Dir, f.name), []byte(f.content), f.mode); err != nil {
 			return nil, err
 		}

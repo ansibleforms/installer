@@ -147,6 +147,29 @@ func pullArgs(st *state.State) []string {
 	return []string{"pull"}
 }
 
+// pullImages pulls an installation's images before up. An image that is only on this server
+// (loaded from a file, a test build named by AF_BUILDER_IMAGE) is not an error: Docker's
+// --ignore-pull-failures skips it, and Podman, whose compose has no such flag and fails the
+// whole pull, is warned about and let through, as up pulls what is still missing and says so
+// if it cannot.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	st: the installation.
+//
+// Errors:
+//
+//	When Docker's pull fails.
+func pullImages(ctx context.Context, st *state.State) error {
+	err := runCompose(ctx, st, pullArgs(st)...)
+	if err != nil && st.Runtime == string(system.Podman) {
+		ui.Warn(i18n.T("compose.pullFailed", "error", err))
+		return nil
+	}
+	return err
+}
+
 // Project is an installation's compose project: its own when it has one (taken over from an
 // installation made by hand), else its instance name, as the installer names it.
 //
@@ -235,7 +258,7 @@ func Install(ctx context.Context, o Options) (*state.State, *Result, error) {
 	ui.Step(i18n.T("compose.pulling"))
 	// an image that is only on this server (loaded from a file, a mirror) is not an error : up
 	// pulls what is still missing and says so if it cannot
-	if err := runCompose(ctx, st, pullArgs(st)...); err != nil {
+	if err := pullImages(ctx, st); err != nil {
 		return nil, nil, err
 	}
 	ui.Step(i18n.T("compose.starting"))

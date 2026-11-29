@@ -38,7 +38,7 @@ func TestBuilderImage(t *testing.T) {
 		t.Errorf("published: %s", got)
 	}
 	t.Setenv("AF_BUILDER_IMAGE", "mirror/builder:test")
-	if got := builderComposeFor("7.8.0", "b1"); !strings.Contains(got, "image: mirror/builder:test") || !strings.Contains(got, "container_name: b1\n") {
+	if got := builderComposeFor("7.8.0", "b1", system.Docker); !strings.Contains(got, "image: mirror/builder:test") || !strings.Contains(got, "container_name: b1\n") {
 		t.Errorf("compose %s", got)
 	}
 }
@@ -77,6 +77,33 @@ func TestInstallBuilder(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(h.dir, "data")); err == nil {
 		t.Error("a data folder")
+	}
+}
+
+// TestInstallBuilderPodman checks a builder on rootless Podman: its container run as its root,
+// privileged, with the same security options and volume, and a pull that fails (an image only
+// on this server) only warned about ; on rootful Podman, the image's own user as on Docker.
+func TestInstallBuilderPodman(t *testing.T) {
+	h := newHost(t)
+	t.Setenv("FAIL", "compose -p af-builder pull")
+	o := builderOptions(h, RunnerOptions{})
+	o.Runtime = system.Podman
+	if _, _, err := Install(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := os.ReadFile(filepath.Join(h.dir, "docker-compose.yml"))
+	for _, want := range []string{"    user: \"0:0\"\n", "    privileged: true\n", "seccomp=unconfined", "apparmor=unconfined", "work:/home/node/work"} {
+		if !strings.Contains(string(c), want) {
+			t.Errorf("rootless compose lacks %s", want)
+		}
+	}
+	if !h.bin.Called("podman compose -p af-builder pull") || !h.bin.Called("podman compose -p af-builder up -d") {
+		t.Errorf("calls %q", h.bin.Calls())
+	}
+
+	geteuid = func() int { return 0 }
+	if got := builderComposeFor("7.8.0", "b1", system.Podman); strings.Contains(got, "user:") || strings.Contains(got, "privileged") {
+		t.Errorf("rootful compose %s", got)
 	}
 }
 

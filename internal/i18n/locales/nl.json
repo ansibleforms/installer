@@ -54,6 +54,7 @@
   "compose.secrets": "Wachtwoorden en geheimen genereren",
   "compose.selfSigned": "Een zelfondertekend certificaat voor deze server maken",
   "compose.pulling": "De images ophalen",
+  "compose.pullFailed": "Sommige images zijn niet opgehaald; die op deze server worden gebruikt: {error}",
   "compose.starting": "De containers starten",
   "compose.waiting": "Wachten tot AnsibleForms reageert",
   "compose.waitingRunner": "Wachten tot de Runner gereed is",

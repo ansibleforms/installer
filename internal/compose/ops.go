@@ -207,7 +207,7 @@ func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo
 		// the new version
 		content := runnerComposeFor(to, st.Name)
 		if st.Role == RoleBuilder {
-			content = builderComposeFor(to, st.Name)
+			content = builderComposeFor(to, st.Name, system.Runtime(st.Runtime))
 		}
 		if err := os.WriteFile(composeFile, []byte(content), 0o644); err != nil {
 			return undo, err
@@ -282,7 +282,7 @@ func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo
 	ui.Step(i18n.T("compose.pulling"))
 	// an image that is only on this server (loaded from a file, a mirror) is not an error : up
 	// pulls what is still missing and says so if it cannot
-	if err := runCompose(ctx, st, pullArgs(st)...); err != nil {
+	if err := pullImages(ctx, st); err != nil {
 		return undo, err
 	}
 	ui.Step(i18n.T("compose.starting"))

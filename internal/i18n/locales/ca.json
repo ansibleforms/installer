@@ -54,6 +54,7 @@
   "compose.secrets": "S'estan generant contrasenyes i secrets",
   "compose.selfSigned": "S'està creant un certificat autosignat per a aquest servidor",
   "compose.pulling": "S'estan baixant les imatges",
+  "compose.pullFailed": "Algunes imatges no s'han baixat; s'utilitzen les d'aquest servidor: {error}",
   "compose.starting": "S'estan iniciant els contenidors",
   "compose.waiting": "S'està esperant que AnsibleForms respongui",
   "compose.waitingRunner": "S'està esperant que el Runner estigui a punt",

@@ -54,6 +54,7 @@
   "compose.secrets": "Generazione di password e segreti",
   "compose.selfSigned": "Creazione di un certificato autofirmato per questo server",
   "compose.pulling": "Download delle immagini",
+  "compose.pullFailed": "Alcune immagini non sono state scaricate; si usano quelle di questo server: {error}",
   "compose.starting": "Avvio dei container",
   "compose.waiting": "In attesa che AnsibleForms risponda",
   "compose.waitingRunner": "In attesa che il Runner sia pronto",

@@ -367,7 +367,7 @@ func MigrateRunner(ctx context.Context, st *state.State, to string, m Migration)
 	// step 5 : the new image, and the new RTE beside the old one ; an inbound port the old one
 	// holds is freed first (the app reaches the new one there)
 	ui.Step(i18n.T("compose.pulling"))
-	if err := runCompose(ctx, next, pullArgs(next)...); err != nil {
+	if err := pullImages(ctx, next); err != nil {
 		return undo, nil, err
 	}
 	if inbound && FreePort("0.0.0.0", m.Port) != m.Port {

@@ -54,6 +54,7 @@
   "compose.secrets": "パスワードとシークレットを生成しています",
   "compose.selfSigned": "このサーバー用の自己署名証明書を作成しています",
   "compose.pulling": "イメージを取得しています",
+  "compose.pullFailed": "一部のイメージを取得できませんでした。このサーバーにあるものを使います: {error}",
   "compose.starting": "コンテナーを起動しています",
   "compose.waiting": "AnsibleForms の応答を待っています",
   "compose.waitingRunner": "ランナーの準備を待っています",

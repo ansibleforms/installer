@@ -66,7 +66,7 @@ On Kubernetes, `AF_CHART` installs another chart than the published one: its fol
 | `status` | show the installation and its containers or pods |
 | `backup` | back up the database now |
 | `release-notes` | show the release notes of a version |
-| `uninstall` | remove the installation, keeping its data (on Kubernetes its volumes and keys) unless asked otherwise |
+| `uninstall` | remove the installation, keeping its data unless asked otherwise |
 | `version` | print the installer's version |
 
 ## Existing installations

@@ -106,8 +106,8 @@ func TestInstall(t *testing.T) {
 	if st.URL != "http://forms.example.com" || !b.Called("helm upgrade --install af "+Chart+" --version 7.3.0") || !b.Called("helm upgrade --install af "+Chart+" --version 7.3.0 --namespace forms --create-namespace --values "+st.ValuesFile+" --wait --timeout 15m --values /x.yaml") {
 		t.Errorf("state %+v, calls %q", st, b.Calls())
 	}
-	if _, err := state.Load(); err != nil {
-		t.Errorf("state not saved: %v", err)
+	if saved, err := state.Load(); err != nil || saved.ExtraValues != "/x.yaml" {
+		t.Errorf("state not saved with its values file: %+v, %v", saved, err)
 	}
 	r, err := Install(ctx, Options{Version: "7.3.0", Namespace: "r", Release: "r", TLS: true, Runner: &RunnerOptions{AppURL: "https://app"}})
 	if err != nil || r.Role != "runner" || r.URL != "https://app" {
@@ -193,6 +193,30 @@ func TestChartHint(t *testing.T) {
 	}
 	if err := chartHint(errors.New("chart not found"), "7.3.0"); !errors.Is(err, err) || !strings.Contains(err.Error(), "7.3.0") {
 		t.Errorf("hint %v", err)
+	}
+}
+
+// TestUpgradeExtraValues checks the person's own values file applied again by an upgrade,
+// after the installer's, and none when there is none.
+func TestUpgradeExtraValues(t *testing.T) {
+	b := cluster(t)
+	st := &state.State{Role: "builder", Release: "b", Namespace: "b", ValuesFile: "/v.yaml", ExtraValues: "/mine.yaml", Version: "7.7.0"}
+	if _, err := Upgrade(context.Background(), st, "7.8.0"); err != nil {
+		t.Fatal(err)
+	}
+	if !b.Called("helm upgrade --install b " + Chart + " --version 7.8.0 --namespace b --create-namespace --values /v.yaml --wait --timeout 15m --values /mine.yaml") {
+		t.Errorf("calls %q", b.Calls())
+	}
+}
+
+// TestExtraFile checks a values file kept as its absolute path, and none kept as none.
+func TestExtraFile(t *testing.T) {
+	wd, _ := os.Getwd()
+	if got := ExtraFile("mine.yaml"); got != filepath.Join(wd, "mine.yaml") {
+		t.Errorf("relative: %q", got)
+	}
+	if ExtraFile("/a/b.yaml") != "/a/b.yaml" || ExtraFile("") != "" {
+		t.Error("absolute or none")
 	}
 }
 

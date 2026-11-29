@@ -183,7 +183,29 @@ func valuesPath(release string) string {
 	return filepath.Join(filepath.Dir(state.Path()), release+"-values.yaml")
 }
 
-// helmArgs are the arguments of a helm upgrade --install at a version.
+// ExtraFile is a values file of the person's own as the state keeps it : its absolute path,
+// so an upgrade run from another folder still finds it.
+//
+// Args:
+//
+//	path: the file, as given with --values ("" for none).
+//
+// Returns:
+//
+//	Its absolute path ("" for none).
+func ExtraFile(path string) string {
+	if path == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	return path
+}
+
+// helmArgs are the arguments of a helm upgrade --install at a version : the installer's
+// values, then the person's own (st.ExtraValues), on an install and on every upgrade, as
+// helm upgrade keeps no values of before.
 //
 // Args:
 //
@@ -193,14 +215,14 @@ func valuesPath(release string) string {
 // Returns:
 //
 //	The arguments.
-func helmArgs(st *state.State, version string, extra string) []string {
+func helmArgs(st *state.State, version string) []string {
 	args := []string{
 		"upgrade", "--install", st.Release, chart(), "--version", version,
 		"--namespace", st.Namespace, "--create-namespace",
 		"--values", st.ValuesFile, "--wait", "--timeout", "15m",
 	}
-	if extra != "" {
-		args = append(args, "--values", extra)
+	if st.ExtraValues != "" {
+		args = append(args, "--values", st.ExtraValues)
 	}
 	return args
 }
@@ -222,7 +244,7 @@ func helmArgs(st *state.State, version string, extra string) []string {
 func Install(ctx context.Context, o Options) (*state.State, error) {
 	st := &state.State{
 		Mode: state.Kubernetes, Role: "controller", Version: o.Version,
-		Namespace: o.Namespace, Release: o.Release, ValuesFile: valuesPath(o.Release),
+		Namespace: o.Namespace, Release: o.Release, ValuesFile: valuesPath(o.Release), ExtraValues: ExtraFile(o.ExtraValues),
 		InstalledAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
 	scheme := "https"
@@ -246,7 +268,7 @@ func Install(ctx context.Context, o Options) (*state.State, error) {
 		return nil, err
 	}
 	ui.Step(i18n.T("kube.installing", "release", o.Release, "namespace", o.Namespace))
-	if err := system.Run(ctx, "", "helm", helmArgs(st, o.Version, o.ExtraValues)...); err != nil {
+	if err := system.Run(ctx, "", "helm", helmArgs(st, o.Version)...); err != nil {
 		return nil, chartHint(err, o.Version)
 	}
 	return st, st.Save()
@@ -345,7 +367,8 @@ func Backup(ctx context.Context, st *state.State) (string, error) {
 }
 
 // Upgrade moves the release to another chart version (the app's), after a backup of a
-// controller's database (a Runner and a builder have none: their controller holds the data).
+// controller's database (a Runner and a builder have none: their controller holds the data),
+// with the installer's values and the person's own values file again.
 //
 // Args:
 //
@@ -370,7 +393,7 @@ func Upgrade(ctx context.Context, st *state.State, to string) (string, error) {
 		ui.Done(i18n.T("compose.backedUp", "file", dump))
 	}
 	ui.Step(i18n.T("kube.upgrading", "release", st.Release, "version", to))
-	if err := system.Run(ctx, "", "helm", helmArgs(st, to, "")...); err != nil {
+	if err := system.Run(ctx, "", "helm", helmArgs(st, to)...); err != nil {
 		return dump, chartHint(err, to)
 	}
 	st.Version = to

@@ -90,7 +90,7 @@ func main() {
 	flag.StringVar(&o.Hostname, "hostname", "", "ingress hostname (kubernetes)")
 	flag.StringVar(&o.IngressClass, "ingress-class", "", "ingress class (kubernetes)")
 	flag.StringVar(&o.StorageClass, "storage-class", "", "storage class (kubernetes)")
-	flag.StringVar(&o.Values, "values", "", "extra Helm values file (kubernetes)")
+	flag.StringVar(&o.Values, "values", "", "extra Helm values file, applied again by the upgrades (kubernetes)")
 	flag.BoolVar(&o.Purge, "purge", false, "uninstall: also delete the data")
 	flag.StringVar(&compose.Source, "source", "", "a local copy of the ansibleforms/docker repository to install from (air-gapped)")
 	flag.StringVar(&native.Bundle, "bundle", "", "a release bundle (ansibleforms-<version>-linux-<arch>.tar.gz) to install natively from (air-gapped)")

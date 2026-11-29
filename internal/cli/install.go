@@ -56,6 +56,8 @@ func runWizard(list []wstep) error {
 		back = false
 		ui.Section(stepName(s.label))
 		err := s.ask()
+		// a help said for a question its flag answered (--release) is not the next one's
+		ui.Explain("")
 		if errors.Is(err, ui.ErrBack) {
 			j := i - 1
 			for j > 0 && list[j].skip != nil && list[j].skip() && (list[j].shown == nil || !list[j].shown()) {

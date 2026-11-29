@@ -250,3 +250,18 @@ func TestInstallFoundFirst(t *testing.T) {
 		t.Error("upgrade with nothing to take over")
 	}
 }
+
+// a builder found on Docker : named a Builder, taken over without a port, and told its
+// compose file is written again on the upgrade
+func TestAdoptBuilder(t *testing.T) {
+	fakeServer(t)
+	unattended(t)
+	b := detect.Install{Engine: detect.Docker, Role: detect.RoleBuilder, Version: "7.8.0", Running: true, Dir: "/opt/b", Name: "af-builder", Project: "af-builder"}
+	if line := describe(b); !strings.Contains(line, "Builder") {
+		t.Errorf("describe: %s", line)
+	}
+	st, err := adopt(context.Background(), b, false)
+	if err != nil || st.Role != "builder" || st.Port != 0 {
+		t.Errorf("adopted %+v, %v", st, err)
+	}
+}

@@ -137,7 +137,7 @@ func containers(ctx context.Context, env Env, engine string) []Install {
 }
 
 // project makes an installation of a compose project's containers, when one of them runs the
-// app's or an RTE's image.
+// app's, an RTE's or the RTE builder's image.
 //
 // Args:
 //
@@ -150,7 +150,7 @@ func containers(ctx context.Context, env Env, engine string) []Install {
 //
 //	The installation, and false when no container is AnsibleForms.
 func project(ctx context.Context, env Env, engine string, group []container) (Install, bool) {
-	var app, rte *container
+	var app, rte, builder *container
 	services := map[string]string{} // service -> container name
 	for n := range group {
 		c := &group[n]
@@ -163,23 +163,28 @@ func project(ctx context.Context, env Env, engine string, group []container) (In
 			if rte == nil {
 				rte = c
 			}
+		case "builder":
+			if builder == nil {
+				builder = c
+			}
 		}
 		if s := c.Config.Labels[labelService]; s != "" {
 			services[s] = c.name()
 		}
 	}
-	main := app
+	// the app makes a controller, an RTE alone a Runner, the RTE builder alone a builder
+	main, role := app, RoleController
 	if main == nil {
-		main = rte
+		main, role = rte, RoleRunner
+	}
+	if main == nil {
+		main, role = builder, RoleBuilder
 	}
 	if main == nil {
 		return Install{}, false
 	}
 	labels := main.Config.Labels
-	i := Install{Engine: engine, Role: RoleController, Project: labels[labelProject], Dir: labels[labelDir], key: "container:" + main.ID}
-	if app == nil {
-		i.Role = RoleRunner
-	}
+	i := Install{Engine: engine, Role: role, Project: labels[labelProject], Dir: labels[labelDir], key: "container:" + main.ID}
 	for _, c := range group {
 		i.Containers = append(i.Containers, c.name())
 		if c.State.Status == "running" {
@@ -187,6 +192,7 @@ func project(ctx context.Context, env Env, engine string, group []container) (In
 		}
 	}
 	sort.Strings(i.Containers)
+	// a builder's one container is named as its instance
 	suffix := map[string]string{RoleController: "_app", RoleRunner: "_rte"}[i.Role]
 	i.Name = strings.TrimSuffix(main.name(), suffix)
 
@@ -195,9 +201,11 @@ func project(ctx context.Context, env Env, engine string, group []container) (In
 	if i.Dir != "" {
 		envFile = readEnv(filepath.Join(i.Dir, ".env"))
 	}
-	if i.Role == RoleController {
+	// a builder has no port on the host : its probes answer inside its container only
+	switch i.Role {
+	case RoleController:
 		i.Port, i.HTTPS = hostPort(envFile["WEBAPP_LOCAL_PORT"]), envFile["HTTPS"] == "1"
-	} else {
+	case RoleRunner:
 		i.Port, i.HTTPS = hostPort(envFile["RTE_LOCAL_PORT"]), envFile["HTTPS"] == "1"
 	}
 	if i.Port == 0 {
@@ -233,8 +241,8 @@ func project(ctx context.Context, env Env, engine string, group []container) (In
 
 // composeProblem tells why a compose installation cannot be taken over, if it cannot. The
 // upgrade replaces the compose file with the docker repository's (a controller) or the
-// installer's Runner file, keeps the .env and the data, and backs up through the mysqldb
-// service: anything else would be guessed.
+// installer's Runner or builder file, keeps the .env and the data, and backs up through the
+// mysqldb service: anything else would be guessed.
 //
 // Args:
 //
@@ -276,11 +284,17 @@ func composeProblem(i Install, main *container, services map[string]string, envF
 	if err != nil || envFile == nil {
 		return NoComposeFile, composeFile
 	}
-	if i.Role == RoleRunner {
+	switch i.Role {
+	case RoleRunner:
 		if len(services) != 1 || services["rte"] != i.Name+"_rte" || envFile["RTE_MODE"] == "" || envFile["RTE_LOCAL_PORT"] == "" {
 			return RunnerLayout, ""
 		}
-	} else {
+	case RoleBuilder:
+		// the installer's builder file : the builder alone, dialing the controller of its .env
+		if len(services) != 1 || services["builder"] != i.Name || envFile["CONTROLLER_URL"] == "" || envFile["RTE_TOKEN"] == "" {
+			return BuilderLayout, ""
+		}
+	default:
 		if services["app"] != i.Name+"_app" || services["rte"] != i.Name+"_rte" || !strings.Contains(string(content), "ghcr.io/ansibleforms/") {
 			return NotRepoLayout, ""
 		}

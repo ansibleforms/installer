@@ -25,18 +25,21 @@ const (
 	RoleController = "controller"
 	// RoleRunner is an RTE alone, running the playbooks of a controller elsewhere.
 	RoleRunner = "runner"
+	// RoleBuilder is the RTE builder alone, building the RTE images of a controller elsewhere.
+	RoleBuilder = "builder"
 )
 
 // Options are the answers of a compose installation.
 type Options struct {
-	// Role is controller or runner.
+	// Role is controller, runner or builder.
 	Role string
 	// Runtime is docker or podman.
 	Runtime system.Runtime
 	// Dir is the installation folder.
 	Dir string
 	// Name is the instance's name: its containers' prefix and its compose project. A runner's
-	// is also its runner's name under Connections > Runners (RTE_NAME).
+	// is also its runner's name under Connections > Runners (RTE_NAME), a builder's its name
+	// under Connections > Builders.
 	Name string
 	// Version is the AnsibleForms version.
 	Version string
@@ -50,7 +53,8 @@ type Options struct {
 	// AdminPassword is the controller's first admin password.
 	AdminPassword string
 
-	// Runner is what a runner needs: the app, its mode and how it registers.
+	// Runner is what a runner needs: the app, its mode and how it registers. A builder takes
+	// the app's address, the join token, the trust of the app's certificate and the token.
 	Runner RunnerOptions
 	// KeepData leaves the data files the folder has already as they are (a Runner of 7.2
 	// moved to the installer's layout keeps its ansible.cfg, roles and collections).
@@ -210,16 +214,22 @@ func Install(ctx context.Context, o Options) (*state.State, *Result, error) {
 	}
 	var res *Result
 	var err error
-	if o.Role == RoleRunner {
+	switch o.Role {
+	case RoleRunner:
 		res, err = writeRunner(ctx, o, nil)
-	} else {
+	case RoleBuilder:
+		res, err = writeBuilder(o)
+	default:
 		res, err = writeController(ctx, o)
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := ownData(ctx, o.Runtime, filepath.Join(o.Dir, "data")); err != nil {
-		return nil, nil, err
+	// a builder has no data folder : its work is on a volume of its own
+	if o.Role != RoleBuilder {
+		if err := ownData(ctx, o.Runtime, filepath.Join(o.Dir, "data")); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	ui.Step(i18n.T("compose.pulling"))
@@ -246,8 +256,8 @@ func Install(ctx context.Context, o Options) (*state.State, *Result, error) {
 			return st, res, err
 		}
 	} else {
-		ui.Step(i18n.T("compose.waitingRunner"))
-		if err := waitHealthy(ctx, st, st.Name+"_rte", 5*time.Minute); err != nil {
+		ui.Step(i18n.T(map[bool]string{true: "compose.waitingBuilder", false: "compose.waitingRunner"}[o.Role == RoleBuilder]))
+		if err := waitHealthy(ctx, st, agentContainer(st.Name, o.Role), 5*time.Minute); err != nil {
 			return st, res, err
 		}
 	}
@@ -286,15 +296,18 @@ func CheckFolder(dir string) error {
 //	ctx: the context, to cancel.
 //	r: the runtime.
 //	name: the instance's name.
-//	role: what is installed (a runner has only its RTE).
+//	role: what is installed (a runner has only its RTE, a builder only its builder).
 //
 // Errors:
 //
 //	When one of its containers exists.
 func checkContainers(ctx context.Context, r system.Runtime, name, role string) error {
 	wanted := []string{name + "_db", name + "_app", name + "_rte"}
-	if role == RoleRunner {
+	switch role {
+	case RoleRunner:
 		wanted = []string{name + "_rte"}
+	case RoleBuilder:
+		wanted = []string{name}
 	}
 	out, err := system.Output(ctx, "", string(r), "ps", "-a", "--format", "{{.Names}}")
 	if err != nil {

@@ -48,10 +48,7 @@ func describe(i detect.Install) string {
 	case detect.Docker, detect.Podman:
 		engine = i18n.T("runtime." + i.Engine)
 	}
-	role := i18n.T("install.roleControllerShort")
-	if i.Role == detect.RoleRunner {
-		role = i18n.T("install.roleRunnerShort")
-	}
+	role := roleShort(i.Role)
 	if i.Database != nil {
 		// a Runner of 7.2 that still holds the database settings
 		role += " (" + i18n.T("detect.databaseMode") + ")"
@@ -333,7 +330,11 @@ func adopt(ctx context.Context, i detect.Install, ask bool) (*state.State, error
 	case state.Native:
 		lines = append(lines, row("engine", i18n.T("install.modeNativeShort")), row("folder", st.Dir), row("name", st.Name), row("port", strconv.Itoa(st.Port)))
 	default:
-		lines = append(lines, row("engine", i18n.T("runtime."+st.Runtime)), row("folder", st.Dir), row("name", compose.Project(st)), row("port", strconv.Itoa(st.Port)))
+		lines = append(lines, row("engine", i18n.T("runtime."+st.Runtime)), row("folder", st.Dir), row("name", compose.Project(st)))
+		// a builder has no port on the host
+		if st.Role != compose.RoleBuilder {
+			lines = append(lines, row("port", strconv.Itoa(st.Port)))
+		}
 	}
 	help := i18n.T("detect.adoptReview", "file", state.Path()) + "\n\n" + strings.Join(lines, "\n")
 	switch {
@@ -341,6 +342,8 @@ func adopt(ctx context.Context, i detect.Install, ask bool) (*state.State, error
 		help += "\n\n" + i18n.T("detect.adoptCompose")
 	case st.Mode == state.Compose && st.DatabaseMode:
 		help += "\n\n" + i18n.T("detect.adoptDatabaseRunner")
+	case st.Mode == state.Compose && st.Role == compose.RoleBuilder:
+		help += "\n\n" + i18n.T("detect.adoptBuilder")
 	case st.Mode == state.Compose:
 		help += "\n\n" + i18n.T("detect.adoptRunner")
 	case st.Mode == state.Kubernetes:

@@ -41,6 +41,8 @@ func TestUpgradeEachMode(t *testing.T) {
 	}{
 		{state.Compose, "controller", "composeUpgrade"},
 		{state.Compose, "runner", "composeUpgrade"},
+		{state.Compose, "builder", "composeUpgrade"},
+		{state.Kubernetes, "builder", "kubeUpgrade"},
 		{state.Native, "controller", "nativeUpgrade"},
 		{state.Kubernetes, "controller", "kubeUpgrade"},
 	} {
@@ -229,7 +231,7 @@ func TestStatusBackupUninstall(t *testing.T) {
 	for _, mode := range []state.Mode{state.Compose, state.Native, state.Kubernetes} {
 		s := fakeServer(t)
 		answering(t, map[string][]tui.Answer{})
-		for _, role := range []string{"controller", "runner"} {
+		for _, role := range []string{"controller", "runner", "builder"} {
 			saved(mode, role, "7.3.0")
 			if err := status(ctx); err != nil {
 				t.Errorf("%s status: %v", mode, err)

@@ -184,10 +184,15 @@ func install(ctx context.Context, f Flags) error {
 
 	controller := func() bool { return p.role == compose.RoleController }
 	runner := func() bool { return p.role == compose.RoleRunner }
-	// on Kubernetes : a controller (the whole chart) or a Runner (the chart's runner mode)
+	builder := func() bool { return p.role == compose.RoleBuilder }
+	// a Runner or a builder : it dials an AnsibleForms elsewhere
+	agent := func() bool { return runner() || builder() }
+	// on Kubernetes : a controller (the whole chart), a Runner (the chart's runner mode) or a
+	// builder (its builder mode)
 	onKube := func() bool { return p.mode == string(state.Kubernetes) }
 	kubernetes := func() bool { return controller() && onKube() }
 	kubeRunner := func() bool { return runner() && onKube() }
+	kubeBuilder := func() bool { return builder() && onKube() }
 	composeCtl := func() bool { return controller() && !kubernetes() }
 	nativeMode := func() bool { return p.mode == string(state.Native) }
 
@@ -206,10 +211,11 @@ func install(ctx context.Context, f Flags) error {
 			r, err := pickAgain(f.Role, i18n.T("install.role"), []ui.Option{
 				{Label: i18n.T("install.roleController"), Value: compose.RoleController, Hint: i18n.T("install.roleControllerHint")},
 				{Label: i18n.T("install.roleRunner"), Value: compose.RoleRunner, Hint: i18n.T("install.roleRunnerHint")},
+				{Label: i18n.T("install.roleBuilder"), Value: compose.RoleBuilder, Hint: i18n.T("install.roleBuilderHint")},
 			}, orStr(p.role, compose.RoleController))
 			p.role = r
 			if err == nil {
-				ui.Answered(map[bool]string{true: i18n.T("install.roleRunnerShort"), false: i18n.T("install.roleControllerShort")}[r == compose.RoleRunner])
+				ui.Answered(roleShort(r))
 			}
 			return err
 		}},
@@ -224,6 +230,10 @@ func install(ctx context.Context, f Flags) error {
 				return nil
 			}
 			if f.Mode == string(state.Native) {
+				// a builder runs BuildKit in a container : it needs an engine or a cluster
+				if builder() {
+					return errors.New(i18n.T("native.cannot_builder"))
+				}
 				if why := nativeSupported(); why != "" {
 					return errors.New(i18n.T("native.cannot_" + why))
 				}
@@ -239,7 +249,7 @@ func install(ctx context.Context, f Flags) error {
 			if nativeMode() {
 				prev = string(state.Native)
 			}
-			v, err := chooseEngine(ctx, f, p.tools, prev, f.Mode == "", runner())
+			v, err := chooseEngine(ctx, f, p.tools, prev, f.Mode == "", p.role)
 			if err != nil {
 				return err
 			}
@@ -260,9 +270,9 @@ func install(ctx context.Context, f Flags) error {
 		}},
 		// compose : the folder and the instance
 		{label: "folder", skip: onKube, ask: func() error {
-			def := "/opt/ansibleforms"
-			if runner() {
-				def = "/opt/ansibleforms-runner"
+			def := map[string]string{compose.RoleRunner: "/opt/ansibleforms-runner", compose.RoleBuilder: "/opt/ansibleforms-builder"}[p.role]
+			if def == "" {
+				def = "/opt/ansibleforms"
 			}
 			if !systemIsRoot() {
 				home, _ := os.UserHomeDir()
@@ -281,8 +291,15 @@ func install(ctx context.Context, f Flags) error {
 			return nil
 		}},
 		{label: "folder", skip: onKube, ask: func() error {
-			def := map[bool]string{true: "runner", false: "af"}[runner()]
+			def := map[string]string{compose.RoleRunner: "runner", compose.RoleBuilder: "af-builder"}[p.role]
+			if def == "" {
+				def = "af"
+			}
 			help, title := i18n.T("install.nameHelp"), i18n.T("install.name")
+			if builder() {
+				// its container's name, and its name under Connections > Builders
+				help = i18n.T("builder.nameHelp")
+			}
 			if nativeMode() {
 				// the system user and the services are named after it
 				def = map[bool]string{true: "ansibleforms-runner", false: "ansibleforms"}[runner()]
@@ -296,8 +313,9 @@ func install(ctx context.Context, f Flags) error {
 			}
 			return err
 		}},
-		// a runner : its app (it asks to join, an admin approves it there), its mode
-		{label: "app", skip: func() bool { return !runner() }, ask: func() error {
+		// a runner or a builder : its app (it asks to join, an admin approves it there), a
+		// runner's mode
+		{label: "app", skip: func() bool { return !agent() }, ask: func() error {
 			return askApp(ctx, f, p)
 		}},
 		// on Kubernetes a Runner dials the app (outbound) : nothing reaches it from outside
@@ -313,8 +331,9 @@ func install(ctx context.Context, f Flags) error {
 			}
 			return err
 		}},
-		// the network : the controller's web port, a runner's port (and address, inbound)
-		{label: "network", skip: func() bool { return onKube() || f.Port != 0 }, ask: func() error {
+		// the network : the controller's web port, a runner's port (and address, inbound) ; a
+		// builder has no port on the host
+		{label: "network", skip: func() bool { return onKube() || builder() || f.Port != 0 }, ask: func() error {
 			title, def := i18n.T("install.port"), compose.FreePort("0.0.0.0", 443)
 			ui.Explain(i18n.T("install.portHelp"))
 			if runner() {
@@ -388,10 +407,17 @@ func install(ctx context.Context, f Flags) error {
 			return err
 		}},
 		{label: "cluster", skip: func() bool { return !onKube() }, ask: func() error {
-			// a Runner's release is also its runner's name under Connections > Runners
-			def := map[bool]string{true: "ansibleforms-runner", false: "ansibleforms"}[runner()]
+			// a Runner's release is also its runner's name under Connections > Runners, a
+			// builder's its name under Connections > Builders
+			def := map[string]string{compose.RoleRunner: "ansibleforms-runner", compose.RoleBuilder: "ansibleforms-builder"}[p.role]
+			if def == "" {
+				def = "ansibleforms"
+			}
 			if runner() {
 				ui.Explain(i18n.T("kube.releaseRunnerHelp"))
+			}
+			if builder() {
+				ui.Explain(i18n.T("kube.releaseBuilderHelp"))
 			}
 			r, err := textAgain(f.Release, i18n.T("kube.release"), orStr(p.release, def), notEmpty)
 			p.release = r
@@ -451,8 +477,12 @@ func install(ctx context.Context, f Flags) error {
 		return doKube(ctx, f, p)
 	case kubeRunner():
 		return doKubeRunner(ctx, f, p)
+	case kubeBuilder():
+		return doKubeBuilder(ctx, f, p)
 	case runner():
 		return doRunner(ctx, p)
+	case builder():
+		return doBuilder(ctx, p)
 	}
 	return doController(ctx, p)
 }
@@ -511,7 +541,17 @@ func review(p *plan) []string {
 		engine = i18n.T("install.modeNativeShort")
 	}
 	out := []string{row("version", p.version.String())}
+	register := row("register", i18n.T("runner.registerApproveShort"))
+	if p.join != "" {
+		register = row("register", i18n.T("runner.registerJoinShort"))
+	}
 	switch {
+	case p.role == compose.RoleBuilder && p.mode == string(state.Kubernetes):
+		out = append(out, row("role", i18n.T("install.roleBuilderShort")), row("engine", i18n.T("install.modeKubernetesShort")),
+			row("cluster", p.namespace+" / "+p.release), row("app", p.appURL), row("storage", orStr(p.storageClass, i18n.T("kube.default"))), register)
+	case p.role == compose.RoleBuilder:
+		out = append(out, row("role", i18n.T("install.roleBuilderShort")), row("engine", engine),
+			row("folder", p.dir), row("name", p.name), row("app", p.appURL), register)
 	case p.role == compose.RoleRunner && p.mode == string(state.Kubernetes):
 		out = append(out, row("role", i18n.T("install.roleRunnerShort")), row("engine", i18n.T("install.modeKubernetesShort")),
 			row("cluster", p.namespace+" / "+p.release), row("app", p.appURL), row("mode", i18n.T("runner.mode_outbound")),
@@ -545,7 +585,8 @@ func review(p *plan) []string {
 }
 
 // askApp checks the join token and asks the app's address, then reaches the app : its
-// certificate (trusted when the person says so) and its version, which the runner runs.
+// certificate (trusted when the person says so) and its version, which the runner or the
+// builder runs.
 //
 // Args:
 //
@@ -568,10 +609,10 @@ func askApp(ctx context.Context, f Flags, p *plan) error {
 	for {
 		if ask {
 			if ui.Unattended && p.appURL == "" {
-				return errors.New(i18n.T("runner.needApp"))
+				return errors.New(i18n.T(agentKey(p.role, "needApp")))
 			}
 			if !ui.Unattended {
-				ui.Explain(i18n.T("runner.appUrlHelp"))
+				ui.Explain(i18n.T(agentKey(p.role, "appUrlHelp")))
 				u, err := ui.Input(i18n.T("runner.appUrl"), p.appURL, false, validURL)
 				if err != nil {
 					return err
@@ -589,7 +630,8 @@ func askApp(ctx context.Context, f Flags, p *plan) error {
 }
 
 // reachApp reaches the app at the address given : its certificate (trusted when the person
-// says so) and its version, which the runner runs.
+// says so) and its version, which the runner or the builder runs. A runner needs a socket
+// app (7.3.0 or later), a builder one with RTE images (7.8.0 or later).
 //
 // Args:
 //
@@ -625,11 +667,15 @@ func reachApp(ctx context.Context, f Flags, p *plan) error {
 		return errors.New(i18n.T("runner.appUnreachable", "url", p.appURL, "error", err))
 	}
 	if pv, perr := releases.ParseVersion(v); perr == nil {
-		if pv.Compare(releases.Version{Major: 7, Minor: 3}) < 0 && os.Getenv("AF_SKIP_VERSION_CHECK") != "1" {
-			return errors.New(i18n.T("runner.appTooOld", "version", pv.String()))
+		least := releases.Version{Major: 7, Minor: 3}
+		if p.role == compose.RoleBuilder {
+			least = releases.Version{Major: 7, Minor: 8}
+		}
+		if pv.Compare(least) < 0 && os.Getenv("AF_SKIP_VERSION_CHECK") != "1" {
+			return errors.New(i18n.T(agentKey(p.role, "appTooOld"), "version", pv.String()))
 		}
 		if pv.String() != p.version.String() {
-			ui.Warn(i18n.T("runner.versionFromApp", "version", pv.String()))
+			ui.Warn(i18n.T(agentKey(p.role, "versionFromApp"), "version", pv.String()))
 			p.version = pv
 		}
 	}
@@ -806,11 +852,97 @@ func doKubeRunner(ctx context.Context, f Flags, p *plan) error {
 	return nil
 }
 
+// doBuilder installs an RTE builder on compose : it dials the app, approved at once with a
+// join token, else by an admin under Connections > Builders.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	p: the answers.
+//
+// Errors:
+//
+//	When the join token is not valid or a step fails.
+func doBuilder(ctx context.Context, p *plan) error {
+	r := compose.RunnerOptions{AppURL: p.appURL, TrustAppCert: p.trust, Token: compose.Secret(32)}
+	if p.join != "" {
+		token, err := compose.ParseJoin(p.join)
+		if err != nil {
+			return err
+		}
+		r.JoinToken = token
+	}
+	o := compose.Options{Role: compose.RoleBuilder, Runtime: p.runtime, Version: p.version.String(), Dir: p.dir, Name: p.name, Runner: r}
+	st, res, err := composeInstall(ctx, o)
+	if err != nil {
+		return err
+	}
+	lines := append(builderDone(st.Name, r, res.Token), i18n.T("done.folder", "dir", st.Dir))
+	ui.Summary(i18n.T("builder.done", "version", st.Version), lines)
+	return nil
+}
+
+// doKubeBuilder installs an RTE builder on Kubernetes : the chart's builder mode, the builder
+// alone that dials the app, approved at once with a join token, else by an admin.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	f: the flags.
+//	p: the answers.
+//
+// Errors:
+//
+//	When the join token is not valid or helm fails.
+func doKubeBuilder(ctx context.Context, f Flags, p *plan) error {
+	// its token made here, so its fingerprint is said for the admin who approves it
+	r := &kube.RunnerOptions{AppURL: p.appURL, Name: p.release, TrustAppCert: p.trust, Token: compose.Secret(32)}
+	if p.join != "" {
+		token, err := compose.ParseJoin(p.join)
+		if err != nil {
+			return err
+		}
+		r.JoinToken = token
+	}
+	st, err := kubeInstall(ctx, kube.Options{Version: p.version.String(), Namespace: p.namespace, Release: p.release,
+		StorageClass: p.storageClass, ExtraValues: f.Values, Builder: r})
+	if err != nil {
+		return err
+	}
+	lines := append(builderDone(p.release, compose.RunnerOptions{AppURL: r.AppURL, JoinToken: r.JoinToken}, r.Token), i18n.T("kube.doneValues", "file", st.ValuesFile))
+	ui.Summary(i18n.T("builder.done", "version", st.Version), lines)
+	return nil
+}
+
+// builderDone are the lines that end a builder's installation : its name, its app, and how it
+// joins (at once with its join token, else approved by an admin after a look at its
+// fingerprint), then a blank line before what follows.
+//
+// Args:
+//
+//	name: its name under Connections > Builders.
+//	r: its app and its join token.
+//	token: its own token.
+//
+// Returns:
+//
+//	The lines.
+func builderDone(name string, r compose.RunnerOptions, token string) []string {
+	lines := []string{i18n.T("builder.doneName", "name", name), i18n.T("runner.doneApp", "url", r.AppURL), ""}
+	if r.JoinToken != "" {
+		lines = append(lines, i18n.T("builder.doneRegistered"))
+	} else {
+		lines = append(lines, i18n.T("builder.doneApprove"), "", i18n.T("runner.doneFingerprint", "fingerprint", compose.Fingerprint(token)))
+	}
+	return append(lines, "")
+}
+
 // ─── container engines ────────────────────────────────────────────────────────
 
-// chooseEngine picks Docker or Podman, or Kubernetes for a controller, in one list : the
+// chooseEngine picks Docker or Podman, Kubernetes or this server directly, in one list : the
 // engines the server has as they are, Docker or Podman to install when missing, Kubernetes
-// greyed out when no cluster is reached.
+// greyed out when no cluster is reached, and this server greyed out for a builder (its
+// BuildKit runs in a container) or where it is not supported.
 //
 // Args:
 //
@@ -819,7 +951,8 @@ func doKubeRunner(ctx context.Context, f Flags, p *plan) error {
 //	tools: what the server has.
 //	prev: the answer of before (Esc), the default.
 //	withKube: Kubernetes is listed (no --mode).
-//	runner: a runner : Kubernetes installs the chart's runner mode, an RTE alone.
+//	role: controller, runner (Kubernetes installs the chart's runner mode, an RTE alone) or
+//	builder (the chart's builder mode ; never natively).
 //
 // Returns:
 //
@@ -828,7 +961,7 @@ func doKubeRunner(ctx context.Context, f Flags, p *plan) error {
 // Errors:
 //
 //	When the engine chosen is missing and cannot be installed.
-func chooseEngine(ctx context.Context, f Flags, tools system.Tools, prev string, withKube, runner bool) (string, error) {
+func chooseEngine(ctx context.Context, f Flags, tools system.Tools, prev string, withKube bool, role string) (string, error) {
 	if f.Runtime != "" {
 		r := system.Runtime(f.Runtime)
 		if !tools.ComposeReady(r) {
@@ -852,18 +985,24 @@ func chooseEngine(ctx context.Context, f Flags, tools system.Tools, prev string,
 	kube := withKube && tools.Kubectl && tools.Helm && tools.Cluster
 	nativeOption := func() ui.Option {
 		hint := "install.modeNativeHint"
-		if runner {
+		if role == compose.RoleRunner {
 			hint = "install.modeNativeRunnerHint"
 		}
-		if why := nativeSupported(); why != "" {
+		why := nativeSupported()
+		if role == compose.RoleBuilder {
+			why = "builder"
+		}
+		if why != "" {
 			return ui.Option{Label: i18n.T("install.modeNative_" + why), Value: string(state.Native), Disabled: true}
 		}
 		return ui.Option{Label: i18n.T("install.modeNative"), Value: string(state.Native), Hint: i18n.T(hint)}
 	}
 	if withKube {
 		switch {
-		case kube && runner:
+		case kube && role == compose.RoleRunner:
 			opts = append(opts, ui.Option{Label: i18n.T("install.modeKubernetes"), Value: string(state.Kubernetes), Hint: i18n.T("install.modeKubernetesRunnerHint")})
+		case kube && role == compose.RoleBuilder:
+			opts = append(opts, ui.Option{Label: i18n.T("install.modeKubernetes"), Value: string(state.Kubernetes), Hint: i18n.T("install.modeKubernetesBuilderHint")})
 		case kube:
 			opts = append(opts, ui.Option{Label: i18n.T("install.modeKubernetes"), Value: string(state.Kubernetes), Hint: i18n.T("install.modeKubernetesHint")})
 		default:
@@ -934,6 +1073,43 @@ func installRuntime(ctx context.Context, f Flags, r system.Runtime) error {
 }
 
 // ─── small helpers ────────────────────────────────────────────────────────────
+
+// roleShort is a role's short name, as the answers and the review show it.
+//
+// Args:
+//
+//	role: controller, runner or builder.
+//
+// Returns:
+//
+//	Its name in the person's language (Controller for anything else).
+func roleShort(role string) string {
+	switch role {
+	case compose.RoleRunner:
+		return i18n.T("install.roleRunnerShort")
+	case compose.RoleBuilder:
+		return i18n.T("install.roleBuilderShort")
+	}
+	return i18n.T("install.roleControllerShort")
+}
+
+// agentKey is the key of a text a runner and a builder each say in their own words : the
+// builder's (builder.<name>) for a builder, the runner's (runner.<name>) otherwise.
+//
+// Args:
+//
+//	role: the role installed.
+//	name: the text's name (needApp, appUrlHelp...).
+//
+// Returns:
+//
+//	The key.
+func agentKey(role, name string) string {
+	if role == compose.RoleBuilder {
+		return "builder." + name
+	}
+	return "runner." + name
+}
 
 // orStr gives a value, or a default for an empty one.
 func orStr(v, def string) string {

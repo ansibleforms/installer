@@ -414,6 +414,7 @@ func TestImageKind(t *testing.T) {
 		"docker.io/library/mariadb:11":                          "",
 		"ghcr.io/ansibleforms/ansibleforms-docs:7.3.0":          "",
 		"localhost/ansibleforms-rte-custom:dev":                 "rte",
+		"ghcr.io/ansibleforms/ansibleforms-rte-builder:7.8.0":   "builder",
 		"ghcr.io/ansibleforms/ansibleforms:7.3.0@sha256:abcdef": "app",
 	}
 	for image, want := range cases {

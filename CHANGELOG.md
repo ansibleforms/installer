@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **A third role, Builder**: the RTE builder (`ansibleforms-rte-builder`) that builds the RTE images
+  a controller defines, on Docker, Podman or Kubernetes (the chart's builder mode). Asked like a
+  Runner: the controller's address, its name, a join token or an admin's approval under
+  Connections > Builders, and the controller's certificate. Its compose file runs it with the
+  security options its rootless BuildKit needs and a volume of its own. An upgrade writes it again
+  for the new version, and a Builder installed by the installer is found and taken over.
+
 ### Changed
 
 - **The RTE is the Runner written in Go, on Docker and Podman**: it starts each playbook in a

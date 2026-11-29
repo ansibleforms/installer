@@ -128,3 +128,28 @@ func TestKubernetesGroups(t *testing.T) {
 		t.Errorf("solo %+v", got[2])
 	}
 }
+
+// TestKubernetesAgentReleases checks the releases of the chart's runner and builder modes:
+// without an app among their workloads, a release is a Runner, or a builder when its workload
+// runs the builder's image ; a builder's workload alone is a builder.
+func TestKubernetesAgentReleases(t *testing.T) {
+	f := &fake{t: t, has: map[string]bool{"helm": true, "kubectl": true}, out: map[string]string{
+		"helm list": `[{"name":"dc2","namespace":"r","status":"deployed","chart":"ansibleforms-7.8.0","app_version":"7.8.0"},
+ {"name":"bld","namespace":"b","status":"deployed","chart":"ansibleforms-7.8.0","app_version":"7.8.0"}]`,
+		"kubectl get deployments,statefulsets": `{"items":[
+ {"kind":"Deployment","metadata":{"name":"dc2-rte","namespace":"r","labels":{"app.kubernetes.io/instance":"dc2"}},
+  "spec":{"template":{"spec":{"containers":[{"image":"ghcr.io/ansibleforms/ansibleforms-rte-runner:7.8.0"}]}}},"status":{"readyReplicas":1}},
+ {"kind":"Deployment","metadata":{"name":"bld-builder","namespace":"b","labels":{"app.kubernetes.io/instance":"bld"}},
+  "spec":{"template":{"spec":{"containers":[{"image":"ghcr.io/ansibleforms/ansibleforms-rte-builder:7.8.0"}]}}},"status":{"readyReplicas":1}},
+ {"kind":"Deployment","metadata":{"name":"solo-builder","namespace":"solo"},
+  "spec":{"template":{"spec":{"containers":[{"image":"ghcr.io/ansibleforms/ansibleforms-rte-builder:7.8.0"}]}}},"status":{}}
+]}`,
+	}}
+	roles := map[string]string{}
+	for _, i := range kubernetes(context.Background(), f.env()) {
+		roles[i.Release] = i.Role
+	}
+	if roles["dc2"] != RoleRunner || roles["bld"] != RoleBuilder || roles["solo-builder"] != RoleBuilder {
+		t.Errorf("roles %v", roles)
+	}
+}

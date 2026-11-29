@@ -53,10 +53,13 @@ const restoreScript = `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot`
 //
 // Errors:
 //
-//	For a runner (its controller holds the data), or when the dump fails.
+//	For a runner or a builder (its controller holds the data), or when the dump fails.
 func Backup(ctx context.Context, st *state.State) (string, error) {
-	if st.Role == RoleRunner {
+	switch st.Role {
+	case RoleRunner:
 		return "", errors.New(i18n.T("compose.runnerNoBackup"))
+	case RoleBuilder:
+		return "", errors.New(i18n.T("compose.builderNoBackup"))
 	}
 	if err := repoComposeName(st.Dir); err != nil {
 		return "", err
@@ -193,14 +196,20 @@ func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo
 	}
 	undo.Compose = string(old)
 
-	if st.Role == RoleRunner {
-		// the .env as it was: the engine's settings go into it below
+	if agent(st.Role) {
+		// the .env as it was: a runner's engine settings go into it below
 		envFile, err := os.ReadFile(filepath.Join(st.Dir, ".env"))
 		if err != nil {
 			return nil, err
 		}
 		undo.Env = string(envFile)
-		if err := os.WriteFile(composeFile, []byte(runnerComposeFor(to, st.Name)), 0o644); err != nil {
+		// a runner's or a builder's compose file is the installer's own: written again for
+		// the new version
+		content := runnerComposeFor(to, st.Name)
+		if st.Role == RoleBuilder {
+			content = builderComposeFor(to, st.Name)
+		}
+		if err := os.WriteFile(composeFile, []byte(content), 0o644); err != nil {
 			return undo, err
 		}
 	} else {
@@ -260,12 +269,14 @@ func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo
 		}
 	}
 	// from 7.9.0 the RTE is the Go Runner: the engine's socket in the .env, data/python/lib
-	// made and given to the containers' user
-	if err := prepareEngine(ctx, system.Runtime(st.Runtime), st.Dir); err != nil {
-		return undo, err
-	}
-	if err := ownData(ctx, system.Runtime(st.Runtime), filepath.Join(st.Dir, "data", "python")); err != nil {
-		return undo, err
+	// made and given to the containers' user (a builder starts no job and has no data folder)
+	if st.Role != RoleBuilder {
+		if err := prepareEngine(ctx, system.Runtime(st.Runtime), st.Dir); err != nil {
+			return undo, err
+		}
+		if err := ownData(ctx, system.Runtime(st.Runtime), filepath.Join(st.Dir, "data", "python")); err != nil {
+			return undo, err
+		}
 	}
 
 	ui.Step(i18n.T("compose.pulling"))
@@ -279,8 +290,8 @@ func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo
 	if err := runCompose(ctx, st, "up", "-d"); err != nil {
 		return undo, err
 	}
-	if st.Role == RoleRunner {
-		if err := waitHealthy(ctx, st, st.Name+"_rte", 5*time.Minute); err != nil {
+	if agent(st.Role) {
+		if err := waitHealthy(ctx, st, agentContainer(st.Name, st.Role), 5*time.Minute); err != nil {
 			return undo, err
 		}
 	} else {
@@ -316,7 +327,7 @@ func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo
 //	When a step fails; the backup stays where it is for a restore by hand.
 func Rollback(ctx context.Context, st *state.State, undo *Undo) error {
 	ui.Step(i18n.T("compose.rollingBack", "version", undo.Version))
-	if st.Role != RoleRunner {
+	if !agent(st.Role) {
 		_ = runCompose(ctx, st, "stop", "app", "rte")
 	}
 	if err := os.WriteFile(filepath.Join(st.Dir, "docker-compose.yml"), []byte(undo.Compose), 0o644); err != nil {
@@ -325,7 +336,7 @@ func Rollback(ctx context.Context, st *state.State, undo *Undo) error {
 	if err := restorePrep(st, undo); err != nil {
 		return err
 	}
-	if st.Role != RoleRunner && undo.Dump != "" {
+	if !agent(st.Role) && undo.Dump != "" {
 		// the newer MySQL may have upgraded the data, which the old one cannot start on: the
 		// data moved aside, the old MySQL starts on a new folder and the backup is loaded in it
 		aside := ""
@@ -397,7 +408,7 @@ func Status(ctx context.Context, st *state.State) error {
 	if err := runCompose(ctx, st, "ps"); err != nil {
 		return err
 	}
-	if st.Role != RoleRunner {
+	if !agent(st.Role) {
 		if v, err := waitApp(ctx, URL(st), 5*time.Second); err == nil {
 			ui.Done(i18n.T("status.answers", "url", URL(st), "version", v))
 		} else {
@@ -408,7 +419,7 @@ func Status(ctx context.Context, st *state.State) error {
 }
 
 // Uninstall stops and removes the containers, the systemd unit, and with purge the folder
-// and its data.
+// and its data (a builder's volume too).
 //
 // Args:
 //
@@ -421,12 +432,23 @@ func Status(ctx context.Context, st *state.State) error {
 //	When a step fails.
 func Uninstall(ctx context.Context, st *state.State, purge bool) error {
 	removeSystemd(ctx, st)
-	if err := runCompose(ctx, st, "down"); err != nil {
+	down := []string{"down"}
+	builder := st.Role == RoleBuilder
+	if purge && builder {
+		// its work (spool, BuildKit's cache) is on its volume, not in the folder
+		down = append(down, "--volumes")
+	}
+	if err := runCompose(ctx, st, down...); err != nil {
 		return err
 	}
 	if purge {
 		ui.Step(i18n.T("uninstall.deleting", "dir", st.Dir))
-		if err := removeAll(ctx, system.Runtime(st.Runtime), st.Dir); err != nil {
+		// a builder's folder holds the installer's two files only, which are this user's own
+		remove := func() error { return removeAll(ctx, system.Runtime(st.Runtime), st.Dir) }
+		if builder {
+			remove = func() error { return os.RemoveAll(st.Dir) }
+		}
+		if err := remove(); err != nil {
 			return err
 		}
 	}

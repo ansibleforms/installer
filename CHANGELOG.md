@@ -12,6 +12,9 @@
   as the container's root in privileged mode, which is the server user's own id and privileged in
   that user's namespace only. An upgrade writes it again for the new version, and a Builder
   installed by the installer is found and taken over.
+- **`AF_CHART` names the chart to install from on Kubernetes**: a chart folder or `.tgz`, such as a
+  test build or a copy for an air-gapped cluster, or a mirror's address, in place of the published
+  chart. Installs and upgrades both use it.
 
 ### Changed
 

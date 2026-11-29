@@ -119,6 +119,23 @@ func TestInstall(t *testing.T) {
 	}
 }
 
+// TestInstallChart checks AF_CHART naming the chart installed from (a chart folder), and the
+// published one without it.
+func TestInstallChart(t *testing.T) {
+	b := cluster(t)
+	t.Setenv("AF_CHART", "/src/helm-charts/charts/ansibleforms")
+	if _, err := Install(context.Background(), Options{Version: "7.8.0", Namespace: "b", Release: "b", Builder: &RunnerOptions{AppURL: "https://app"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !b.Called("helm upgrade --install b /src/helm-charts/charts/ansibleforms --version 7.8.0") {
+		t.Errorf("calls %q", b.Calls())
+	}
+	t.Setenv("AF_CHART", "")
+	if chart() != Chart {
+		t.Errorf("chart() = %q without AF_CHART", chart())
+	}
+}
+
 // TestInstallUnwritable checks a values file that cannot be written, and its folder.
 func TestInstallUnwritable(t *testing.T) {
 	cluster(t)

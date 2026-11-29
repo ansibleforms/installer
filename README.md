@@ -40,9 +40,9 @@ On Docker and Podman an upgrade writes their compose file again for the new vers
 A Builder has a few needs of its own:
 
 - **Controller:** AnsibleForms 7.9.0 or later; it is approved under Connections > Builders.
-- **No native install:** its BuildKit runs rootless inside its container, so it needs Docker, Podman or Kubernetes.
+- **No native install:** its BuildKit runs in its container, on Docker, Podman or Kubernetes.
 - **Kubernetes:** the installer labels its namespace privileged.
-- **Rootless Podman:** it runs as the container's root in privileged mode; that root is the server user's own id, privileged in its namespace only.
+- **Rootless Podman:** it runs as the container's root, privileged in your user namespace only.
 
 On Podman, compose runs through podman-compose when it is installed, else through Podman's socket, which the installer starts.
 

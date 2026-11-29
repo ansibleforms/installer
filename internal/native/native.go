@@ -1,7 +1,8 @@
 // Package native installs, upgrades and backs up AnsibleForms directly on a server, without
 // containers: the release bundle (the app built for Node.js), Node.js itself, Python, Ansible
 // and the collections of the RTE images for the Runner, systemd services, and for a controller
-// MariaDB from the distribution's packages.
+// MariaDB from the distribution's packages. A Builder is the builder's binary and BuildKit
+// instead (builder.go).
 //
 // The layout of an installation folder (/opt/ansibleforms):
 //
@@ -86,10 +87,14 @@ func (l layout) home() string              { return filepath.Join(l.dir, "home")
 func (l layout) env(service string) string { return filepath.Join(l.dir, service+".env") }
 func (l layout) backups() string           { return filepath.Join(l.dir, "installer-backups") }
 
-// unit is the systemd unit of a service: <name> for the app, <name>-rte for the RTE.
+// unit is the systemd unit of a service: <name> for the app and the builder, <name>-rte for
+// the RTE, and BuildKit's own name for BuildKit (one per server, as its socket is).
 func (l layout) unit(service string) string {
-	if service == "app" {
+	switch service {
+	case "app", "builder":
 		return l.name
+	case "buildkitd":
+		return buildkitUnit
 	}
 	return l.name + "-" + service
 }
@@ -103,10 +108,14 @@ func (l layout) unitPath(service string) string {
 // their own.
 var unitDir = "/etc/systemd/system"
 
-// services are the systemd services of a role: the app and its RTE, or a Runner's RTE alone.
+// services are the systemd services of a role: the app and its RTE, a Runner's RTE alone, or
+// a Builder's BuildKit and the builder (BuildKit first, as it starts first).
 func services(role string) []string {
-	if role == compose.RoleRunner {
+	switch role {
+	case compose.RoleRunner:
 		return []string{"rte"}
+	case compose.RoleBuilder:
+		return []string{"buildkitd", "builder"}
 	}
 	return []string{"app", "rte"}
 }
@@ -138,6 +147,9 @@ func Install(ctx context.Context, o compose.Options) (*state.State, *compose.Res
 		if _, err := os.Stat(l.unitPath(s)); err == nil {
 			return nil, nil, errors.New(i18n.T("native.exists", "name", l.unit(s)))
 		}
+	}
+	if o.Role == compose.RoleBuilder {
+		return installBuilder(ctx, l, o)
 	}
 
 	ui.Step(i18n.T("native.prereqs"))
@@ -301,7 +313,7 @@ func own(ctx context.Context, l layout) error {
 			return err
 		}
 	}
-	for _, s := range []string{"app", "rte"} {
+	for _, s := range []string{"app", "rte", "builder"} {
 		if _, err := os.Stat(l.env(s)); err == nil {
 			if err := system.Run(ctx, "", "chown", "root:"+l.name, l.env(s)); err != nil {
 				return err
@@ -1067,13 +1079,6 @@ func waitPort(ctx context.Context, unit string, port int, timeout time.Duration)
 	return errors.New(i18n.T("native.notReady", "unit", unit))
 }
 
-// rtePort reads the RTE's port from its settings.
-func rtePort(l layout) int {
-	env, _ := readEnvFile(l.env("rte"))
-	p, _ := strconv.Atoi(env["PORT"])
-	return p
-}
-
 // systemctl runs systemctl on the services of an installation.
 func systemctl(ctx context.Context, l layout, role, verb string) error {
 	args := []string{verb}
@@ -1098,10 +1103,13 @@ func systemctl(ctx context.Context, l layout, role, verb string) error {
 //
 // Errors:
 //
-//	For a Runner (its controller holds the data), or when the dump fails.
+//	For a Runner or a Builder (its controller holds the data), or when the dump fails.
 func Backup(ctx context.Context, st *state.State) (string, error) {
-	if st.Role == compose.RoleRunner {
+	switch st.Role {
+	case compose.RoleRunner:
 		return "", errors.New(i18n.T("compose.runnerNoBackup"))
+	case compose.RoleBuilder:
+		return "", errors.New(i18n.T("compose.builderNoBackup"))
 	}
 	l := layout{dir: st.Dir, name: st.Name}
 	if err := os.MkdirAll(l.backups(), 0o700); err != nil {
@@ -1148,6 +1156,9 @@ type Undo struct {
 //
 //	When a step fails.
 func Upgrade(ctx context.Context, st *state.State, to string) (*Undo, error) {
+	if st.Role == compose.RoleBuilder {
+		return upgradeBuilder(ctx, st, to)
+	}
 	l := layout{dir: st.Dir, name: st.Name}
 	undo := &Undo{Version: st.Version}
 	if err := prepareRelease(ctx, l, to); err != nil {
@@ -1266,28 +1277,35 @@ func Status(ctx context.Context, st *state.State) error {
 	if v := currentVersion(l); v != "" {
 		ui.Muted(filepath.Join(l.dir, "releases", v))
 	}
-	if st.Role != compose.RoleRunner {
+	switch st.Role {
+	case compose.RoleRunner, compose.RoleBuilder:
+		// a Runner's RTE or the builder : its port takes connections
+		service := map[bool]string{true: "builder", false: "rte"}[st.Role == compose.RoleBuilder]
+		if err := waitPort(ctx, l.unit(service), envPort(l, service, st.Port), 3*time.Second); err != nil {
+			ui.Warn(err.Error())
+		}
+	default:
 		if v, err := waitApp(ctx, URL(st), 5*time.Second); err == nil {
 			ui.Done(i18n.T("status.answers", "url", URL(st), "version", v))
 		} else {
 			ui.Warn(i18n.T("status.noAnswer", "url", URL(st)))
 		}
-	} else if err := waitPort(ctx, l.unit("rte"), rtePortOr(l, st.Port), 3*time.Second); err != nil {
-		ui.Warn(err.Error())
 	}
 	return nil
 }
 
-// rtePortOr is the RTE's port from its settings, or a default.
-func rtePortOr(l layout, def int) int {
-	if p := rtePort(l); p != 0 {
+// envPort is a service's port from its settings, or a default.
+func envPort(l layout, service string, def int) int {
+	env, _ := readEnvFile(l.env(service))
+	if p, _ := strconv.Atoi(env["PORT"]); p != 0 {
 		return p
 	}
 	return def
 }
 
 // Uninstall stops and removes the services and, with purge, the folder, the system user and
-// the database with its user. The packages stay: other software may use them.
+// the database with its user (a Builder's folder holds BuildKit's state and cache too). The
+// packages stay: other software may use them.
 //
 // Args:
 //
@@ -1306,7 +1324,7 @@ func Uninstall(ctx context.Context, st *state.State, purge bool) error {
 	}
 	_ = system.Run(ctx, "", "systemctl", "daemon-reload")
 	if purge {
-		if st.Role != compose.RoleRunner {
+		if st.Role != compose.RoleRunner && st.Role != compose.RoleBuilder {
 			if err := dropDatabase(ctx, st.Name); err != nil {
 				return err
 			}

@@ -20,8 +20,8 @@ type unit struct {
 const unitProperties = "Id,Description,User,WorkingDirectory,EnvironmentFiles,ExecStart,ActiveState"
 
 // services finds AnsibleForms run as systemd services: the units whose description, folder,
-// settings or command name AnsibleForms and that run Node.js themselves (a unit that brings a
-// compose project up is the containers', found with them).
+// settings or command name AnsibleForms and that run Node.js or the RTE builder themselves (a
+// unit that brings a compose project up is the containers', found with them).
 //
 // Args:
 //
@@ -129,7 +129,7 @@ func parseShow(out string) []unit {
 //
 // Returns:
 //
-//	True when it names AnsibleForms and runs Node.js, not a container engine.
+//	True when it names AnsibleForms and runs Node.js or the RTE builder, not a container engine.
 func isAnsibleForms(u unit) bool {
 	all := strings.ToLower(u.ID + " " + u.Description + " " + u.WorkingDirectory + " " + u.EnvironmentFiles + " " + u.ExecStart)
 	if !strings.Contains(all, "ansibleforms") && !strings.Contains(all, "ansible forms") {
@@ -139,7 +139,13 @@ func isAnsibleForms(u unit) bool {
 	if strings.Contains(cmd, "docker") || strings.Contains(cmd, "podman") || strings.Contains(cmd, " compose ") {
 		return false
 	}
-	return strings.Contains(cmd, "node") || strings.Contains(cmd, "npm")
+	return strings.Contains(cmd, "node") || strings.Contains(cmd, "npm") || isBuilder(u)
+}
+
+// isBuilder tells whether a unit runs the RTE builder's binary (a native Builder: its
+// BuildKit's unit runs buildkitd, and is not one of AnsibleForms' own).
+func isBuilder(u unit) bool {
+	return strings.Contains(strings.ToLower(u.ExecStart), "ansibleforms-rte-builder")
 }
 
 // envFile is the first EnvironmentFile of a unit (systemctl shows "path (ignore_errors=no)").
@@ -211,7 +217,11 @@ func nativeInstall(ctx context.Context, env Env, dir string, units []unit) Insta
 	}
 	sort.Strings(i.Units)
 	main := rte
-	if app != nil {
+	if app != nil && isBuilder(*app) {
+		// a native Builder : the builder alone, named as its instance
+		i.Role, main = RoleBuilder, app
+		i.Name = strings.TrimSuffix(app.ID, ".service")
+	} else if app != nil {
 		i.Role, main = RoleController, app
 		i.Name = strings.TrimSuffix(app.ID, ".service")
 	} else {
@@ -252,12 +262,13 @@ func nativeInstall(ctx context.Context, env Env, dir string, units []unit) Insta
 
 // nativeProblem tells why native services cannot be taken over, if they cannot: the upgrade
 // puts a release in releases/, moves the current link and restarts <name> and <name>-rte,
-// run by the system user <name> with app.env and rte.env, as the installer writes them.
+// run by the system user <name> with app.env and rte.env, as the installer writes them (a
+// Builder: <name> alone, with builder.env, in its folder).
 //
 // Args:
 //
 //	i: the installation found.
-//	app: the app's unit (nil for a Runner).
+//	app: the app's unit (nil for a Runner ; a Builder's builder).
 //	rte: the RTE's unit (nil when there is none).
 //
 // Returns:
@@ -265,16 +276,27 @@ func nativeInstall(ctx context.Context, env Env, dir string, units []unit) Insta
 //	The problem's code, "" when there is none.
 func nativeProblem(i Install, app, rte *unit) string {
 	layout := func(u *unit, service string) bool {
-		want := i.Name
-		if service == "rte" {
+		want, wd := i.Name, filepath.Join(i.Dir, "current", "server")
+		switch service {
+		case "rte":
 			want += "-rte"
+		case "builder":
+			// the builder runs in its folder, its binary in the current release
+			wd = i.Dir
 		}
 		return u != nil && u.ID == want+".service" && u.User == i.Name &&
-			filepath.Clean(u.WorkingDirectory) == filepath.Join(i.Dir, "current", "server") &&
+			filepath.Clean(u.WorkingDirectory) == wd &&
 			envFile(*u) == filepath.Join(i.Dir, service+".env")
 	}
-	if !layout(rte, "rte") || (i.Role == RoleController && !layout(app, "app")) {
-		return NativeLayout
+	switch i.Role {
+	case RoleBuilder:
+		if !layout(app, "builder") {
+			return NativeLayout
+		}
+	default:
+		if !layout(rte, "rte") || (i.Role == RoleController && !layout(app, "app")) {
+			return NativeLayout
+		}
 	}
 	target, err := os.Readlink(filepath.Join(i.Dir, "current"))
 	if err != nil || filepath.Dir(filepath.Clean(target)) != "releases" {

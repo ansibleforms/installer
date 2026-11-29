@@ -5,7 +5,7 @@
 [![Docs](https://img.shields.io/badge/docs-ansibleforms.com-informational)](https://ansibleforms.com)
 
 The installer that sets up [AnsibleForms](https://github.com/ansibleforms/ansibleforms) on a Linux server in one command, written in Go.
-It can install a controller (the main application), a Runner (the component that runs playbooks) or a Builder (the component that builds the RTE images), or upgrade them.
+It installs or upgrades a controller (the app), a Runner (runs playbooks) or a Builder (builds the RTE images).
 
 ```bash
 curl -fsSL https://ansibleforms.com/install | sh

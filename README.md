@@ -34,12 +34,17 @@ The first question is what to install: the whole application, or a part that joi
 | Runner | an RTE that runs the playbooks of a controller elsewhere, outbound or inbound | Docker, Podman, Kubernetes or native |
 | Builder | the RTE builder, which builds the RTE images a controller defines and pushes them | Docker, Podman or Kubernetes |
 
-A Runner and a Builder ask for the controller's address and join it with a join token, or wait for an admin's approval.
-A Builder needs a controller at AnsibleForms 7.9.0 or later, and is approved under Connections > Builders.
-Its BuildKit runs rootless in its container, so it is never installed natively; on Kubernetes its namespace is labelled privileged.
-On rootless Podman the Builder runs as the container's root in privileged mode: that root is the server user's own id, privileged in its namespace only.
+A Runner and a Builder ask for the controller's address, then join it with a join token or wait for an admin's approval.
+On Kubernetes they install as the Helm chart's runner and builder modes, and an upgrade writes their compose file again for the new version.
+
+A Builder has a few needs of its own:
+
+- **Controller:** AnsibleForms 7.9.0 or later; it is approved under Connections > Builders.
+- **No native install:** its BuildKit runs rootless inside its container, so it needs Docker, Podman or Kubernetes.
+- **Kubernetes:** the installer labels its namespace privileged.
+- **Rootless Podman:** it runs as the container's root in privileged mode; that root is the server user's own id, privileged in its namespace only.
+
 On Podman, compose runs through podman-compose when it is installed, else through Podman's socket, which the installer starts.
-On Kubernetes they are the Helm chart's runner and builder modes. An upgrade writes their compose file again for the new version.
 
 ## Versions
 

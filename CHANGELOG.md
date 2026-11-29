@@ -15,6 +15,14 @@
   or later. On Kubernetes its namespace is created if needed and labelled to admit privileged pods
   (`pod-security.kubernetes.io/enforce=privileged`), which its rootless BuildKit needs; when the
   installer may not, it stops and says what a cluster admin runs.
+- **A native Builder**: `--mode native --role builder` installs the builder directly on the server,
+  as root, without Docker or Podman. Its static binary comes from the builder's release at the
+  controller's version and BuildKit from moby/buildkit's release that the installer pins, each
+  checked against its SHA-256. BuildKit runs as the root service `ansibleforms-buildkitd`, its
+  socket open to the builder's group only, and the builder as the service of its own system user.
+  An upgrade moves the builder to the new version and BuildKit to the installer's, an uninstall
+  removes both services, and a native Builder is found and taken over. Without root it is refused,
+  saying to run the installer with sudo or to use Docker, Podman or Kubernetes.
 - **`AF_CHART` names the chart to install from on Kubernetes**: a chart folder or `.tgz`, such as a
   test build or a copy for an air-gapped cluster, or a mirror's address, in place of the published
   chart. Installs and upgrades both use it.

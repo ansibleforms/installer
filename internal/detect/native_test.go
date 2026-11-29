@@ -170,3 +170,45 @@ func TestNativeInstallRunnerAndProbe(t *testing.T) {
 		t.Errorf("controller %+v", c)
 	}
 }
+
+// TestNativeBuilder checks a native Builder's unit found as a Builder named after it, with
+// its port and the version of its current release, taken over in the installer's layout ;
+// and each way its layout is not the installer's. BuildKit's own unit is not AnsibleForms'.
+func TestNativeBuilder(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "releases", "7.9.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("releases", "7.9.0"), filepath.Join(dir, "current")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, map[string]string{"builder.env": "PORT=8011\n"})
+	u := unit{ID: "bx.service", User: "bx", WorkingDirectory: dir, EnvironmentFiles: filepath.Join(dir, "builder.env") + " (ignore_errors=no)",
+		ExecStart: "{ path=" + dir + "/current/ansibleforms-rte-builder ; argv[]=" + dir + "/current/ansibleforms-rte-builder }", ActiveState: "active"}
+	if !isAnsibleForms(u) || !isBuilder(u) || baseDir(u) != dir {
+		t.Fatalf("the builder's unit %+v", u)
+	}
+	bk := unit{ID: "ansibleforms-buildkitd.service", Description: "BuildKit of the AnsibleForms RTE builder (bx)", ExecStart: dir + "/current/buildkit/buildkitd --addr unix:///run/buildkit/buildkitd.sock"}
+	if isAnsibleForms(bk) {
+		t.Error("BuildKit's unit taken for AnsibleForms")
+	}
+	f := &fake{t: t, has: map[string]bool{}, out: map[string]string{}}
+	b := nativeInstall(context.Background(), f.env(), dir, []unit{u})
+	if b.Role != RoleBuilder || b.Name != "bx" || b.Port != 8011 || b.Version != "7.9.0" || !b.Running || !b.Adoptable() {
+		t.Fatalf("builder %+v", b)
+	}
+	if st := b.State(); st.Mode != state.Native || st.Role != RoleBuilder || st.Dir != dir || st.Name != "bx" {
+		t.Errorf("state %+v", st)
+	}
+	for name, change := range map[string]func(u *unit){
+		"another user":   func(u *unit) { u.User = "root" },
+		"another folder": func(u *unit) { u.WorkingDirectory = "/srv" },
+		"another file":   func(u *unit) { u.EnvironmentFiles = "/etc/builder.env" },
+	} {
+		other := u
+		change(&other)
+		if p := nativeProblem(b, &other, nil); p != NativeLayout {
+			t.Errorf("%s: %q", name, p)
+		}
+	}
+}

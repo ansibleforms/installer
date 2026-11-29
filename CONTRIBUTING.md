@@ -8,6 +8,7 @@ The application itself lives in [ansibleforms/ansibleforms](https://github.com/a
 - [What lives where](#what-lives-where)
 - [Building and testing](#building-and-testing)
 - [Texts and languages](#texts-and-languages)
+- [BuildKit's version](#buildkits-version)
 - [Pull requests](#pull-requests)
 - [Releasing](#releasing)
 - [Following app releases](#following-app-releases)
@@ -55,6 +56,21 @@ The binary installs `version.App` from `internal/version/version.go` by default,
 Every text the installer shows is in `internal/i18n/locales/`, with `en.json` as the reference for the others.
 A text has one sentence per line, at most 66 characters wide, and the same `{placeholders}` in every language.
 A new or changed text goes into all eleven catalogs, with the app's own words for its menus and settings.
+
+---
+
+## BuildKit's version
+
+A native Builder runs the BuildKit release that `BuildkitVersion` in `internal/native/builder.go` pins, and an upgrade moves it there.
+Dependabot does not see that constant, so it is bumped by hand, best together with the `moby/buildkit` image of the builder's Dockerfile.
+
+moby/buildkit publishes no checksum files: the SHA-256 of both archives is pinned next to the version, in `buildkitSums`, and checked on download.
+Take them from GitHub's digests of the release's assets, then run the tests:
+
+```bash
+gh api repos/moby/buildkit/releases/tags/v0.35.1 \
+  --jq '.assets[] | select(.name | test("linux-(amd|arm)64.tar.gz$")) | "\(.digest) \(.name)"'
+```
 
 ---
 

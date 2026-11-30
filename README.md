@@ -48,12 +48,6 @@ A Builder has a few needs of its own:
 On Podman, compose runs through podman-compose when it is installed, else through Podman's socket, which the installer starts,
 or through podman-compose installed by the installer when it runs as root.
 
-## Versions
-
-The installer's version follows the app's: each AnsibleForms release comes with an installer of the same version, which installs it.
-Every release on the [Releases](https://github.com/ansibleforms/installer/releases) page has binaries for Linux on amd64 and arm64.
-[CHANGELOG.md](CHANGELOG.md) lists what changed in the installer itself with each release, beside the version it installs.
-
 ## Commands
 
 The install script keeps the binary as `ansibleforms-installer`, which installs when run without a command.

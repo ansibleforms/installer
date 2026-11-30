@@ -258,7 +258,7 @@ func TestUpgradeFails(t *testing.T) {
 			socketGID = func(string) (int, error) { return 0, errors.New("no socket") }
 			return nil
 		},
-		"own python": func(t *testing.T, h *host, st *state.State) *Prep {
+		"own job folders": func(t *testing.T, h *host, st *state.State) *Prep {
 			t.Setenv("FAIL", "docker run")
 			return nil
 		},

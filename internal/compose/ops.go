@@ -293,13 +293,14 @@ func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo
 			return undo, err
 		}
 	}
-	// from 7.9.0 the RTE is the Go Runner: the engine's socket in the .env, data/python/lib
-	// made and given to the containers' user (a builder starts no job and has no data folder)
+	// from 7.9.0 the RTE is the Go Runner: the engine's socket in the .env, the folders the
+	// jobs get (data/python, data/vars, data/uploads) made and given to the containers' user
+	// (a builder starts no job and has no data folder)
 	if st.Role != RoleBuilder {
 		if err := prepareEngine(ctx, system.Runtime(st.Runtime), st.Dir); err != nil {
 			return undo, err
 		}
-		if err := ownData(ctx, system.Runtime(st.Runtime), filepath.Join(st.Dir, "data", "python")); err != nil {
+		if err := own(ctx, system.Runtime(st.Runtime), filepath.Join(st.Dir, "data"), true, []string{"python", "vars", "uploads"}); err != nil {
 			return undo, err
 		}
 	}

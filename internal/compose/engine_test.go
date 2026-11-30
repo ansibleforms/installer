@@ -56,8 +56,9 @@ func TestSocketGID(t *testing.T) {
 	}
 }
 
-// TestPrepareEngine checks the .env gets the engine's settings and data/python/lib is made, and
-// that a folder without a .env, or whose .env cannot be written, stops it.
+// TestPrepareEngine checks the .env gets the engine's settings and the jobs' folders are made
+// (data/python/lib, data/vars, data/uploads), and that a folder without a .env, whose .env
+// cannot be written, or whose data folder cannot take them, stops it.
 func TestPrepareEngine(t *testing.T) {
 	newHost(t)
 	ctx := context.Background()
@@ -72,8 +73,16 @@ func TestPrepareEngine(t *testing.T) {
 			t.Errorf(".env lacks %s: %s", want, env)
 		}
 	}
-	if info, err := os.Stat(filepath.Join(dir, "data", "python", "lib")); err != nil || !info.IsDir() {
-		t.Error("no data/python/lib")
+	for _, d := range []string{"python/lib", "vars", "uploads"} {
+		if info, err := os.Stat(filepath.Join(dir, "data", d)); err != nil || !info.IsDir() {
+			t.Errorf("no data/%s", d)
+		}
+	}
+	blocked := t.TempDir()
+	_ = os.WriteFile(filepath.Join(blocked, ".env"), nil, 0o600)
+	_ = os.WriteFile(filepath.Join(blocked, "data"), nil, 0o644)
+	if err := prepareEngine(ctx, system.Docker, blocked); err == nil {
+		t.Error("a data folder that is a file")
 	}
 	if err := prepareEngine(ctx, system.Docker, t.TempDir()); err == nil {
 		t.Error("no .env")

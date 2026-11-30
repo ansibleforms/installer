@@ -111,6 +111,12 @@ func TestPrepareMigrationOutbound(t *testing.T) {
 	if !strings.Contains(compose, "written by the AnsibleForms installer") || !strings.Contains(compose, "container_name: af_rte") || !strings.Contains(compose, "ansibleforms-rte-full:7.3.0") {
 		t.Errorf("compose file:\n%s", compose)
 	}
+	// the vars files and uploads reach every job read-only, at their paths in the app
+	for _, m := range []string{",/app/dist/persistent/vars:/app/dist/persistent/vars,", ",/app/dist/persistent/uploads:/app/dist/persistent/uploads\n"} {
+		if !strings.Contains(compose, m) {
+			t.Errorf("RTE_JOB_MOUNTS lacks %q", m)
+		}
+	}
 	if _, err := os.Stat(filepath.Join(st.Dir, "docker-compose.override.yml")); !os.IsNotExist(err) {
 		t.Errorf("the old override is still read by compose")
 	}

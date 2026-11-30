@@ -95,8 +95,9 @@ func (a engineAccess) env() map[string]string {
 }
 
 // prepareEngine readies an installation folder for the Runner: the engine's settings in its
-// .env, and data/python/lib, the folder every job gets for the libraries the pip install
-// playbook adds (made here, so the engine does not make it as root).
+// .env, and the folders every job gets that may not be there yet (made here, so the engine
+// does not make them as root): data/python/lib for the libraries the pip install playbook
+// adds, data/vars for the vars files and data/uploads for the files uploaded with the forms.
 //
 // Args:
 //
@@ -120,8 +121,18 @@ func prepareEngine(ctx context.Context, r system.Runtime, dir string) error {
 	if err := os.WriteFile(envPath, []byte(SetEnv(string(env), a.env())), 0o600); err != nil {
 		return err
 	}
-	return os.MkdirAll(filepath.Join(dir, "data", "python", "lib"), 0o755)
+	// Step: make each folder the jobs get that may be missing
+	for _, d := range jobDirs {
+		if err := os.MkdirAll(filepath.Join(dir, "data", filepath.FromSlash(d)), 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
 }
+
+// jobDirs are the folders under data that every job gets (RTE_JOB_MOUNTS) and that the app
+// may not have made yet, by their path in the data folder.
+var jobDirs = []string{"python/lib", "vars", "uploads"}
 
 // ─── compose on Podman ────────────────────────────────────────────────────────
 //

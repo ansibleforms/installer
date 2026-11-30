@@ -493,8 +493,8 @@ const runnerCompose = `# AnsibleForms RTE Runner, written by the AnsibleForms in
 # It starts each job in a container of its own from RTE_IMAGE, through the engine's socket
 # (ENGINE_SOCKET in .env), which gives it that engine's full rights on this server. The job's
 # files come from the app with each job ; ./data keeps what is not acked yet (rte-spool), the
-# files received (rte-files), and the ansible.cfg, roles, collections, SSH key and python
-# libraries every job gets (RTE_JOB_MOUNTS).
+# files received (rte-files), and the ansible.cfg, roles, collections, SSH key, python
+# libraries, vars files and uploads every job gets (RTE_JOB_MOUNTS).
 # Inbound, it serves HTTPS (HTTPS=1 in .env) with the certificate in ./data/certificates.
 services:
   rte:
@@ -528,13 +528,16 @@ services:
 
 // jobMounts is what every job gets from ./data, as the playbooks had it in the RTE's own
 // container before 7.9.0 : the ansible.cfg, roles and collections, the SSH key and the git
-// settings, and the libraries the pip install playbook adds.
+// settings, the libraries the pip install playbook adds, and the vars files and uploads
+// (read-only, at their paths in the app).
 const jobMounts = "/app/dist/persistent/ansible/ansible.cfg:/etc/ansible/ansible.cfg," +
 	"/app/dist/persistent/ansible/roles:/etc/ansible/roles," +
 	"/app/dist/persistent/ansible/collections:/etc/ansible/collections," +
 	"/app/dist/persistent/ssh:/home/node/.ssh:rw," +
 	"/app/dist/persistent/git/.gitconfig:/home/node/.gitconfig," +
-	"/app/dist/persistent/python:/app/dist/persistent/python:rw"
+	"/app/dist/persistent/python:/app/dist/persistent/python:rw," +
+	"/app/dist/persistent/vars:/app/dist/persistent/vars," +
+	"/app/dist/persistent/uploads:/app/dist/persistent/uploads"
 
 // runnerComposeFor is a runner's compose file for a version and an instance.
 //

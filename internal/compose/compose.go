@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -692,15 +694,84 @@ func orDefault(v, def string) string {
 //
 //	When it cannot be changed.
 func ownData(ctx context.Context, r system.Runtime, dir string) error {
-	switch {
-	case geteuid() == 0:
-		return system.Run(ctx, "", "chown", "-R", "1000:1000", dir)
-	case r == system.Podman:
-		return system.Run(ctx, "", "podman", "unshare", "chown", "-R", "1000:1000", dir)
-	case geteuid() == 1000:
+	return own(ctx, r, dir, true, nil)
+}
+
+// ownAdded gives the files an upgrade added to the data folder, and the folders it made for
+// them, to the containers' user (uid 1000), and nothing else: the rest of the folder keeps
+// its owners, MySQL's own files (data/mysql/db, its user's) above all, which a running MySQL
+// could no longer write, nor delete on a restore, once given to another user.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	r: the runtime.
+//	dir: the data folder.
+//	added: the files added, by their path in the docker repository (data/python/.gitkeep).
+//
+// Errors:
+//
+//	When they cannot be changed.
+func ownAdded(ctx context.Context, r system.Runtime, dir string, added []string) error {
+	seen := map[string]bool{}
+	var rels []string
+	for _, a := range added {
+		// the file, then each folder above it up to the data folder itself (not included)
+		for rel := strings.TrimPrefix(a, "data/"); rel != "." && rel != "" && !seen[rel]; rel = path.Dir(rel) {
+			seen[rel] = true
+			rels = append(rels, rel)
+		}
+	}
+	if len(rels) == 0 {
 		return nil
 	}
-	return system.Run(ctx, "", "docker", "run", "--rm", "-v", dir+":/d", "busybox", "chown", "-R", "1000:1000", "/d")
+	sort.Strings(rels)
+	return own(ctx, r, dir, false, rels)
+}
+
+// own gives the data folder, or some of its paths, to the containers' user (uid 1000):
+// directly as root, through podman unshare rootless, through a short container for a docker
+// group member, and not at all as uid 1000 itself.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	r: the runtime.
+//	dir: the data folder.
+//	recursive: everything below the paths too (chown -R).
+//	rels: the paths, relative to the data folder (slash separated); none is the folder itself.
+//
+// Errors:
+//
+//	When they cannot be changed.
+func own(ctx context.Context, r system.Runtime, dir string, recursive bool, rels []string) error {
+	if geteuid() == 1000 && r != system.Podman {
+		return nil
+	}
+	args := []string{"1000:1000"}
+	if recursive {
+		args = []string{"-R", "1000:1000"}
+	}
+	// the paths as this host sees them, or as the short container mounts the folder (/d)
+	paths := func(base string, join func(string, string) string) []string {
+		if len(rels) == 0 {
+			return []string{base}
+		}
+		out := make([]string, len(rels))
+		for i, rel := range rels {
+			out[i] = join(base, rel)
+		}
+		return out
+	}
+	host := func(base, rel string) string { return filepath.Join(base, filepath.FromSlash(rel)) }
+	inside := func(base, rel string) string { return path.Join(base, rel) }
+	switch {
+	case geteuid() == 0:
+		return system.Run(ctx, "", "chown", append(args, paths(dir, host)...)...)
+	case r == system.Podman:
+		return system.Run(ctx, "", "podman", append(append([]string{"unshare", "chown"}, args...), paths(dir, host)...)...)
+	}
+	return system.Run(ctx, "", "docker", append(append([]string{"run", "--rm", "-v", dir + ":/d", "busybox", "chown"}, args...), paths("/d", inside)...)...)
 }
 
 // waitHealthy waits for a container's health check to pass (a runner: nothing answers on

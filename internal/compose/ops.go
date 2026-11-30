@@ -281,7 +281,8 @@ func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo
 			return undo, err
 		} else if len(added) > 0 {
 			ui.Muted(i18n.T("compose.addedFiles", "files", strings.Join(added, ", ")))
-			if err := ownData(ctx, system.Runtime(st.Runtime), filepath.Join(st.Dir, "data")); err != nil {
+			// only what was added : MySQL's files in data/mysql stay its user's
+			if err := ownAdded(ctx, system.Runtime(st.Runtime), filepath.Join(st.Dir, "data"), added); err != nil {
 				return undo, err
 			}
 		}

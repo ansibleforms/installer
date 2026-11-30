@@ -297,6 +297,40 @@ func TestInstallFromMain(t *testing.T) {
 	}
 }
 
+// TestOwnAdded checks that an upgrade gives the containers' user only the files it added and
+// the folders it made for them, never the whole data folder (MySQL's files are its user's),
+// as root, rootless on Podman and as a docker group member, and nothing when none was added.
+func TestOwnAdded(t *testing.T) {
+	h := newHost(t)
+	ctx := context.Background()
+	dir := filepath.Join(h.dir, "data")
+	added := []string{"data/python/.gitkeep", "data/playbooks/new.yaml", "data/python/lib/x.py"}
+	if err := ownAdded(ctx, system.Docker, dir, nil); err != nil || h.bin.Called("chown") || h.bin.Called("docker run") {
+		t.Errorf("nothing added: %v %v", err, h.bin.Calls())
+	}
+	geteuid = func() int { return 0 }
+	if err := ownAdded(ctx, system.Docker, dir, added); err != nil {
+		t.Fatal(err)
+	}
+	want := "chown 1000:1000 " + dir + "/playbooks " + dir + "/playbooks/new.yaml " + dir + "/python " + dir + "/python/.gitkeep " + dir + "/python/lib " + dir + "/python/lib/x.py"
+	if !h.bin.Called(want) {
+		t.Errorf("as root: %v", h.bin.Calls())
+	}
+	geteuid = func() int { return 1000 }
+	if err := ownAdded(ctx, system.Podman, dir, added[:1]); err != nil || !h.bin.Called("podman unshare chown 1000:1000 "+dir+"/python "+dir+"/python/.gitkeep") {
+		t.Errorf("rootless podman: %v %v", err, h.bin.Calls())
+	}
+	geteuid = func() int { return 1001 }
+	if err := ownAdded(ctx, system.Docker, dir, added[:1]); err != nil || !h.bin.Called("docker run --rm -v "+dir+":/d busybox chown 1000:1000 /d/python /d/python/.gitkeep") {
+		t.Errorf("docker group: %v %v", err, h.bin.Calls())
+	}
+	for _, c := range h.bin.Calls() {
+		if strings.Contains(c, "-R") {
+			t.Errorf("a recursive chown: %s", c)
+		}
+	}
+}
+
 // TestSmallHelpers checks the port the app listens on in its container, a value or its
 // default, and the containers' user on each case.
 func TestSmallHelpers(t *testing.T) {

@@ -36,8 +36,9 @@ func backupDir(st *state.State) string {
 }
 
 // the database's dump inside its container : every object of the AnsibleForms schema, the
-// schema dropped and made again on a restore, read with the root password MySQL itself holds
-const dumpScript = `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -uroot --single-transaction --routines --triggers --add-drop-database --databases AnsibleForms`
+// schema dropped and made again on a restore, read with the root password MySQL itself holds ;
+// without the GTID state, which a restore into the same MySQL refuses (GTIDs are on in MySQL 9)
+const dumpScript = `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -uroot --single-transaction --routines --triggers --set-gtid-purged=OFF --add-drop-database --databases AnsibleForms`
 const restoreScript = `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot`
 
 // isVersion tells whether the version the app reports after an upgrade is the one it went to:

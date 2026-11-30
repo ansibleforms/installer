@@ -487,9 +487,10 @@ func mysqlDeploy(st *state.State) string {
 	return "deploy/" + st.Release + "-mysql"
 }
 
-// the dump and the restore, inside the MySQL pod (its root password is in its environment)
+// the dump and the restore, inside the MySQL pod (its root password is in its environment) ;
+// the dump without the GTID state, which a restore into the same MySQL refuses
 const (
-	dumpScript    = `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -uroot --single-transaction --routines --triggers --add-drop-database --databases AnsibleForms`
+	dumpScript    = `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -uroot --single-transaction --routines --triggers --set-gtid-purged=OFF --add-drop-database --databases AnsibleForms`
 	restoreScript = `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot`
 )
 

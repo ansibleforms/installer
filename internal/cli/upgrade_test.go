@@ -80,6 +80,25 @@ func TestUpgradeKubeValues(t *testing.T) {
 	}
 }
 
+// TestUpgradeKubeReapply checks a Kubernetes upgrade at the installed version: with --values
+// it asks to apply them again and runs the upgrade, kept in the state ; without, it says
+// there is nothing to upgrade and how to apply a changed values file.
+func TestUpgradeKubeReapply(t *testing.T) {
+	s := fakeServer(t)
+	saved(state.Kubernetes, "controller", "7.9.0")
+	answering(t, map[string][]tui.Answer{title("upgrade.reapply", "version", "7.9.0"): {yes}})
+	if err := upgrade(context.Background(), Flags{Lang: "en", Version: "7.9.0", Values: "/srv/mounts.yaml"}); err != nil || !s.called("kubeUpgrade") {
+		t.Fatalf("applied again: %v, %v", err, s.calls)
+	}
+	if st, _ := state.Load(); st.ExtraValues != "/srv/mounts.yaml" || st.Version != "7.9.0" {
+		t.Errorf("state %q %s", st.ExtraValues, st.Version)
+	}
+	s.calls = nil
+	if err := upgrade(context.Background(), Flags{Lang: "en", Version: "7.9.0"}); err != nil || s.called("kubeUpgrade") {
+		t.Errorf("without values: %v, %v", err, s.calls)
+	}
+}
+
 // TestUpgradeChecks checks an installation up to date, a downgrade, another major, a version
 // that is none, no state, a preparation that fails or blocks, and a cancel.
 func TestUpgradeChecks(t *testing.T) {

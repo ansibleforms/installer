@@ -56,6 +56,7 @@ Run `ansibleforms-installer --help` to see every flag.
 - **Where:** `/usr/local/bin` for root, else `~/.local/bin`.
 - **With sudo:** give its full path, as sudo's `secure_path` often leaves out `/usr/local/bin`.
 - **Another chart:** on Kubernetes, `AF_CHART` names a chart folder, a `.tgz` or a mirror's address.
+- **Changed values:** on Kubernetes, `upgrade --values <file>` applies a values file again, at the same version too.
 - **A release candidate:** on Docker and Podman, `--version 7.9.0` with its images in `AF_APP_IMAGE`, `AF_RUNNER_IMAGE` and `AF_RTE_IMAGE`.
 
 | Command | What it does |

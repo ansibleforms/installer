@@ -57,7 +57,8 @@
 - **A Kubernetes upgrade applies your `--values` file again**: it was given to the install only, so
   an upgrade put the chart's defaults back for what it set (an external database, resources, a
   volume's size, which a cluster may refuse to change). The installer keeps its path, and an
-  upgrade's own `--values` takes its place.
+  upgrade's own `--values` takes its place. At the installed version, `upgrade --values` applies a
+  changed file again, where it said there was nothing to upgrade.
 - **A step's help no longer shows under the next question**: when a flag answered a question, such
   as `--release`, its help was left for the next one, and the Storage step read "Its name under
   Connections > Builders."

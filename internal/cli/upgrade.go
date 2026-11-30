@@ -70,9 +70,15 @@ func upgrade(ctx context.Context, f Flags) error {
 		return err
 	}
 	// a Runner of 7.2 in database mode moves to a socket mode even at the same version (an
-	// image of the floating tag 7 may be newer than its version says)
-	if to.Compare(from) == 0 && !migrating(st) {
+	// image of the floating tag 7 may be newer than its version says) ; on Kubernetes a
+	// values file given now is applied again at the same version (a job pod's mounts, an
+	// image of a test build), which helm upgrade alone keeps from the release before
+	reapply := to.Compare(from) == 0 && st.Mode == state.Kubernetes && f.Values != ""
+	if to.Compare(from) == 0 && !migrating(st) && !reapply {
 		ui.Done(i18n.T("upgrade.upToDate", "version", from.String()))
+		if st.Mode == state.Kubernetes {
+			ui.Line(i18n.T("upgrade.valuesAgain"))
+		}
 		return nil
 	}
 	if to.Compare(from) < 0 {
@@ -147,13 +153,16 @@ func upgrade(ctx context.Context, f Flags) error {
 			return err
 		}
 	}
-	question := i18n.T("upgrade.confirm", "from", from.String(), "to", to.String())
+	question, button := i18n.T("upgrade.confirm", "from", from.String(), "to", to.String()), i18n.T("upgrade.goOn")
+	if reapply {
+		question, button = i18n.T("upgrade.reapply", "version", to.String()), i18n.T("upgrade.apply")
+	}
 	def := true
 	if releases.HasBreaking(skipped) {
 		question, def = i18n.T("upgrade.confirmBreaking"), f.Yes
 	}
 	ui.Explain(strings.Join(append([]string{i18n.T("upgrade.backupHelp")}, prep.Describe(to.String())...), "\n\n"))
-	ok, err := ui.Confirm(question, i18n.T("upgrade.goOn"), i18n.T("app.cancel"), def)
+	ok, err := ui.Confirm(question, button, i18n.T("app.cancel"), def)
 	if err != nil || !ok {
 		if err == nil || errors.Is(err, ui.ErrBack) {
 			err = ui.ErrAborted
@@ -190,7 +199,11 @@ func upgrade(ctx context.Context, f Flags) error {
 			return offerRollback(ctx, f, err, func() error { return composeRollback(ctx, st, undo) })
 		}
 	}
-	ui.Summary(i18n.T("upgrade.done", "version", to.String()), []string{i18n.T("upgrade.doneFrom", "from", from.String())})
+	done := i18n.T("upgrade.doneFrom", "from", from.String())
+	if reapply {
+		done = i18n.T("upgrade.doneValues", "file", st.ExtraValues)
+	}
+	ui.Summary(i18n.T("upgrade.done", "version", to.String()), []string{done})
 	return nil
 }
 

@@ -25,6 +25,19 @@ func folder(t *testing.T, files map[string]string) string {
 	return dir
 }
 
+// the version an upgrade checks: the one it went to, or a release candidate of it only with
+// AF_APP_IMAGE naming the image
+func TestIsVersion(t *testing.T) {
+	t.Setenv("AF_APP_IMAGE", "")
+	if !isVersion("7.9.0", "7.9.0") || isVersion("7.9.0-rc.1538.38", "7.9.0") || isVersion("7.8.0", "7.9.0") {
+		t.Error("without AF_APP_IMAGE")
+	}
+	t.Setenv("AF_APP_IMAGE", "ghcr.io/ansibleforms/ansibleforms:7.9.0-rc.1538.38")
+	if !isVersion("7.9.0-rc.1538.38", "7.9.0") || isVersion("7.9.0-rc.1", "7.9.1") || isVersion("7.9.0-beta", "7.9.0") {
+		t.Error("with AF_APP_IMAGE")
+	}
+}
+
 // a project taken over from docker-compose.yaml has it renamed docker-compose.yml, and the
 // compose files compose would not read moved aside: the upgrade's file is then the one read
 func TestRepoComposeName(t *testing.T) {

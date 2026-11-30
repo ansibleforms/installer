@@ -41,6 +41,22 @@ func backupDir(st *state.State) string {
 const dumpScript = `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -uroot --single-transaction --routines --triggers --set-gtid-purged=OFF --add-drop-database --databases AnsibleForms`
 const restoreScript = `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot`
 
+// isVersion tells whether the version the app reports after an upgrade is the one it went to:
+// that version, or a release candidate of it (7.9.0-rc.1538.38 for 7.9.0) when AF_APP_IMAGE
+// names the image, as it does to try a candidate before its release.
+//
+// Args:
+//
+//	got: the version the app reports.
+//	want: the version upgraded to (7.9.0).
+//
+// Returns:
+//
+//	True when it is that version.
+func isVersion(got, want string) bool {
+	return got == want || os.Getenv("AF_APP_IMAGE") != "" && strings.HasPrefix(got, want+"-rc.")
+}
+
 // Backup dumps a controller's database and keeps a copy of its compose file and .env.
 //
 // Args:
@@ -309,7 +325,7 @@ func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo
 		if err != nil {
 			return undo, err
 		}
-		if got != "" && got != to {
+		if got != "" && !isVersion(got, to) {
 			return undo, errors.New(i18n.T("compose.wrongVersion", "got", got, "want", to))
 		}
 	}

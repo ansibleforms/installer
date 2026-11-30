@@ -18,15 +18,16 @@ A full-screen wizard asks one question at a time, with Esc to go back and a revi
 - **Eleven languages:** the app's languages, taken from the server's locale or chosen first
 - **Release notes first:** breaking changes and deprecations are shown before anything changes
 - **Controller, Runner or Builder:** the whole application, or a Runner or a Builder that joins it
-- **Docker, Podman, Kubernetes or native:** Compose, the Helm chart, or systemd services, no containers
+- **Docker, Podman, Kubernetes or native:** Compose, the Helm chart, or systemd services, no container engine
 - **Container engine included:** installs Docker or Podman when neither is on the server, after asking
+- **Linux on amd64 and arm64:** as root or as a user; a native install and a new engine need root
 - **Safe upgrades:** backs up the database first and rolls back if the new version does not respond
 - **Finds what is there:** takes over an AnsibleForms installed by hand, by Helm or natively
 - **Unattended mode:** every question has a flag, and `--yes` answers the rest with their defaults
 
 ## Roles
 
-The first question is what to install: the whole application, or a part that joins an AnsibleForms installed elsewhere.
+The wizard asks early what to install: the whole application, or a part that joins an AnsibleForms installed elsewhere.
 
 | Role | What it is | Runs on |
 |---|---|---|
@@ -34,30 +35,18 @@ The first question is what to install: the whole application, or a part that joi
 | Runner | the component that runs the playbooks of a controller elsewhere, outbound or inbound | Docker, Podman, Kubernetes or native |
 | Builder | the component that builds the RTE images a controller defines and pushes them to a registry | Docker, Podman, Kubernetes or native |
 
-A Runner and a Builder ask for the controller's address, then join it with a join token or wait for an admin's approval.
-On Docker and Podman an upgrade writes their compose file again for the new version; on Kubernetes they are the Helm chart's runner and builder modes,
-installed and upgraded through `helm` with the values the installer keeps.
+A Runner or a Builder asks the controller's address and joins by join token or approval; on Kubernetes, a chart mode.
 
-A Builder has a few needs of its own:
-
-- **Controller:** AnsibleForms 7.9.0 or later; it is approved under Connections > Builders.
-- **Native:** as root, the builder runs as a systemd service of its own user, BuildKit as a root service.
-- **Kubernetes:** the installer labels its namespace privileged.
-- **Rootless Podman:** it runs as the container's root, privileged in your user namespace only.
-
-On Podman, compose runs through podman-compose when it is installed, else through Podman's socket, which the installer starts,
-or through podman-compose installed by the installer when it runs as root.
+A Builder needs a controller at AnsibleForms 7.9.0 or later, where it is approved under Connections > Builders.
 
 ## Commands
 
-The install script keeps the binary as `ansibleforms-installer`, which installs when run without a command.
-Run `ansibleforms-installer --help` to see every flag.
+The install script keeps the binary as `ansibleforms-installer`, for the upgrades, backups and status later on:
 
 - **Where:** `/usr/local/bin` for root, else `~/.local/bin`.
 - **With sudo:** give its full path, as sudo's `secure_path` often leaves out `/usr/local/bin`.
-- **Another chart:** on Kubernetes, `AF_CHART` names a chart folder, a `.tgz` or a mirror's address.
-- **Changed values:** on Kubernetes, `upgrade --values <file>` applies a values file again, at the same version too.
-- **A release candidate:** on Docker and Podman, `--version 7.9.0` with its images in `AF_APP_IMAGE`, `AF_RUNNER_IMAGE` and `AF_RTE_IMAGE`.
+
+Without a command it installs, and `ansibleforms-installer --help` lists every flag. Its commands:
 
 | Command | What it does |
 |---|---|
@@ -71,13 +60,34 @@ Run `ansibleforms-installer --help` to see every flag.
 
 ## Existing installations
 
-The installer upgrades any AnsibleForms already running on a server, whether it was installed manually or by the installer, on Docker or Podman, from the Helm chart, or natively. Run `upgrade` (or `install`) on that server: the installer detects it, shows what it found, and takes over one it didn't install only once you confirm. It then upgrades it in place: it adds any new settings to `.env`, backs up the files it changes first, and rolls them back if the upgrade fails. Installations it can't take over are listed with the reason and what to do by hand.
+Run `upgrade` or `install` on a server with an AnsibleForms installed by hand, by Helm or natively: the installer shows what it found,
+takes it over once you confirm and upgrades it in place, or says why it cannot.
+
+## Documentation
+
+The installer's reference lives on [ansibleforms.com](https://ansibleforms.com), with the rest of the AnsibleForms documentation:
+
+| Page | What it covers |
+|---|---|
+| [The installer](https://ansibleforms.com/installation/installer.html) | What it installs, the install script and the wizard's steps |
+| [Compose on Podman](https://ansibleforms.com/installation/installer.html#the-wizard) | Under Engine: compose through podman-compose, else Podman's socket, else podman-compose installed |
+| [A Runner](https://ansibleforms.com/installation/installer.html#a-runner) | The Runner role: outbound or inbound, its join and its certificate |
+| [A Builder](https://ansibleforms.com/installation/installer.html#a-builder) | The Builder role, on rootless Podman too, and a native Builder with BuildKit |
+| [Kubernetes](https://ansibleforms.com/installation/installer.html#kubernetes) | The three roles on Kubernetes, values files of your own and `AF_CHART` |
+| [Commands](https://ansibleforms.com/installation/installer.html#commands) | Every command, and where the installer keeps its state |
+| [Flags](https://ansibleforms.com/installation/installer.html#flags) | Every flag, and the question it answers |
+| [Unattended](https://ansibleforms.com/installation/installer.html#unattended) | Installing with `--yes` and the flags, with examples for each role |
+| [An existing installation](https://ansibleforms.com/installation/installer.html#an-existing-installation) | What it finds on a server, and when it takes it over |
+| [Upgrade](https://ansibleforms.com/installation/installer.html#upgrade) | The backup, the rollback and the files an upgrade brings up to date |
+| [Native install](https://ansibleforms.com/installation/native.html) | AnsibleForms as systemd services, without containers |
+| [Kubernetes with Helm](https://ansibleforms.com/installation/kubernetes.html) | The Helm chart by hand, and its runner and builder modes |
+| [Release notes](https://ansibleforms.com/changelog.html) | Every AnsibleForms release, with its breaking changes |
 
 ## Contributing
 
 Contributions are welcome. Start with these files:
 
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to build the installer, propose a change, and how it is released
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to build it, try a release candidate, propose a change and release it
 - [CHANGELOG.md](CHANGELOG.md): the changes in every installer release
 - [SECURITY.md](SECURITY.md): how to report a security issue
 

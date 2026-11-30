@@ -7,6 +7,7 @@ The application itself lives in [ansibleforms/ansibleforms](https://github.com/a
 
 - [What lives where](#what-lives-where)
 - [Building and testing](#building-and-testing)
+- [Testing a release candidate](#testing-a-release-candidate)
 - [Texts and languages](#texts-and-languages)
 - [BuildKit's version](#buildkits-version)
 - [Pull requests](#pull-requests)
@@ -48,6 +49,24 @@ Every statement runs in a test, as CI requires: programs are faked by `internal/
 
 Try the wizard with `./ansibleforms-installer install --version <a released version>`: nothing changes before its review screen.
 The binary installs `version.App` from `internal/version/version.go` by default, and `./ansibleforms-installer version` prints it.
+
+---
+
+## Testing a release candidate
+
+On Docker and Podman, an upgrade moves a test installation to a release candidate of the next AnsibleForms version:
+
+```bash
+AF_APP_IMAGE=ghcr.io/ansibleforms/ansibleforms:<next>-rc.<pr>.<run> \
+AF_RTE_IMAGE=ghcr.io/ansibleforms/ansibleforms-rte-full:<next>-rc.<pr>.<run> \
+AF_RUNNER_IMAGE=<a local build of the runner> \
+  ansibleforms-installer upgrade --version <next>
+```
+
+The app's *Release candidate* workflow publishes the app's and the RTE's images, tagged `<next>-rc.<pr>.<run>`.
+The installer then takes a candidate that reports `<next>-rc.` as `<next>`, where it would roll back for another version.
+The Runner and the builder publish no candidate: build them from their repositories, and name them in `AF_RUNNER_IMAGE`
+and `AF_BUILDER_IMAGE`. Kubernetes and native installs have no candidate path; on Kubernetes, `AF_CHART` names a test chart.
 
 ---
 

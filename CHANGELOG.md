@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 7.9.0
+
+AnsibleForms 7.9.0.
+
 ### Added
 
 - **A third role, Builder**: the RTE builder (`ansibleforms-rte-builder`) that builds the RTE images
@@ -32,6 +36,8 @@
 
 ### Changed
 
+- **Defaults to AnsibleForms 7.9.0**: `install` and `upgrade` go to it unless `--version` says
+  otherwise. See the [7.9.0 release notes](https://github.com/ansibleforms/ansibleforms/releases/tag/7.9.0).
 - **Podman goes on past images it cannot pull**: an image only on the server, such as a test build,
   is warned about and used, as Docker already does.
 - **The RTE is the Runner written in Go, on Docker and Podman**: it starts each playbook in a

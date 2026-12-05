@@ -89,7 +89,7 @@
   "runner.certRefused": "AnsibleForms 的证书不受信任。\n请将其 CA 添加到此服务器，或选择信任它。",
   "runner.appUnreachable": "AnsibleForms 在 {url} 无响应：{error}",
   "runner.versionFromApp": "AnsibleForms 运行的是 {version}。\n运行器将以相同版本安装。",
-  "runner.appTooOld": "AnsibleForms 运行的是 {version}。\n套接字运行器需要 AnsibleForms 7.3.0 或更高版本。\n请先升级 AnsibleForms。",
+  "runner.appTooOld": "AnsibleForms 运行的是 {version}。\n运行器需要 AnsibleForms 7.8.0 或更高版本。\n请先升级 AnsibleForms。",
   "runner.mode": "运行器和 AnsibleForms 如何连接？",
   "runner.modeOutbound": "出站：运行器连接到 AnsibleForms",
   "runner.modeInbound": "入站：AnsibleForms 连接到运行器",

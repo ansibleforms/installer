@@ -201,7 +201,7 @@ func TestInstallNativeAndKube(t *testing.T) {
 // token ; and a failed installation.
 func TestInstallRunnerWizard(t *testing.T) {
 	s := fakeServer(t)
-	s.trusted, s.app = false, "7.3.1"
+	s.trusted, s.app = false, "7.8.1"
 	answering(t, map[string][]tui.Answer{
 		title("install.role"):     {pick("runner")},
 		title("runner.appUrl"):    {{Value: "https://app/"}},
@@ -212,7 +212,7 @@ func TestInstallRunnerWizard(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, _ := state.Load()
-	if st.Role != "runner" || st.Version != "7.3.1" {
+	if st.Role != "runner" || st.Version != "7.8.1" {
 		t.Errorf("state %+v", st)
 	}
 	for _, mode := range []string{"", "native"} {

@@ -89,7 +89,7 @@
   "runner.certRefused": "Dem Zertifikat von AnsibleForms wird nicht vertraut.\nFügen Sie seine CA diesem Server hinzu oder vertrauen Sie ihm.",
   "runner.appUnreachable": "AnsibleForms antwortet nicht unter {url}: {error}",
   "runner.versionFromApp": "AnsibleForms läuft mit {version}.\nDer Runner wird mit derselben Version installiert.",
-  "runner.appTooOld": "AnsibleForms läuft mit {version}.\nSocket-Runner benötigen AnsibleForms 7.3.0 oder neuer.\nAktualisieren Sie zuerst AnsibleForms.",
+  "runner.appTooOld": "AnsibleForms läuft mit {version}.\nRunner benötigen AnsibleForms 7.8.0 oder neuer.\nAktualisieren Sie zuerst AnsibleForms.",
   "runner.mode": "Wie sollen sich Runner und AnsibleForms verbinden?",
   "runner.modeOutbound": "Ausgehend: der Runner verbindet sich mit AnsibleForms",
   "runner.modeInbound": "Eingehend: AnsibleForms verbindet sich mit dem Runner",

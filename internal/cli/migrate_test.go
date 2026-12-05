@@ -212,7 +212,7 @@ func TestMigrateRefusals(t *testing.T) {
 	for what, answers := range map[string]map[string][]tui.Answer{
 		"bad name":     {name: {{Value: "a b"}}},
 		"name aborted": {name: {abort}},
-		"review abort": {title("runner.appUrl"): {{Value: "https://app"}}, title("migrate.confirm", "mode", title("runner.mode_outbound"), "to", "7.3.0"): {no, abort}},
+		"review abort": {title("runner.appUrl"): {{Value: "https://app"}}, title("migrate.confirm", "mode", title("runner.mode_outbound"), "to", "7.8.0"): {no, abort}},
 		"app aborted":  {title("runner.appUrl"): {abort}},
 		"mode aborted": {title("runner.appUrl"): {{Value: "https://app"}}, title("runner.mode"): {abort}},
 		"port aborted": {title("runner.appUrl"): {{Value: "https://app"}}, title("runner.mode"): {pick("inbound")}, title("runner.port"): {abort}},

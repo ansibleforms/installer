@@ -179,7 +179,7 @@ func fakeServer(t *testing.T) *server {
 	}
 	i18n.Set("en")
 	notesCache = map[string][]releases.Entry{}
-	s := &server{fail: map[string]error{}, app: "7.3.0", trusted: true,
+	s := &server{fail: map[string]error{}, app: "7.8.0", trusted: true,
 		tools:    system.Tools{Docker: true, DockerCompose: true},
 		versions: []releases.Version{{Major: 7, Minor: 4}, {Major: 7, Minor: 3, Patch: 1}, {Major: 7, Minor: 3}}}
 	restore := snapshot()

@@ -89,7 +89,7 @@
   "runner.certRefused": "AnsibleForms の証明書は信頼されていません。\nCA をこのサーバーに追加するか、信頼を選んでください。",
   "runner.appUnreachable": "{url} の AnsibleForms が応答しません: {error}",
   "runner.versionFromApp": "AnsibleForms のバージョンは {version} です。\nランナーも同じバージョンでインストールします。",
-  "runner.appTooOld": "AnsibleForms のバージョンは {version} です。\nソケットランナーには AnsibleForms 7.3.0 以降が必要です。\n先に AnsibleForms をアップグレードしてください。",
+  "runner.appTooOld": "AnsibleForms のバージョンは {version} です。\nランナーには AnsibleForms 7.8.0 以降が必要です。\n先に AnsibleForms をアップグレードしてください。",
   "runner.mode": "ランナーと AnsibleForms をどう接続しますか?",
   "runner.modeOutbound": "アウトバウンド: ランナーが AnsibleForms に接続",
   "runner.modeInbound": "インバウンド: AnsibleForms がランナーに接続",

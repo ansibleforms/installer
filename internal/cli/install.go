@@ -638,9 +638,9 @@ func askApp(ctx context.Context, f Flags, p *plan) error {
 }
 
 // reachApp reaches the app at the address given : its certificate (trusted when the person
-// says so) and its version, which the runner or the builder runs. A runner needs a socket
-// app (7.3.0 or later), a builder one that hands builds to builders (7.9.0 or later : 7.8.0
-// has RTE images but no builders).
+// says so) and its version, which the runner or the builder runs. A runner needs 7.8.0 or
+// later, the first version its image (ansibleforms-rte-runner) is published for, a builder
+// one that hands builds to builders (7.9.0 or later : 7.8.0 has RTE images but no builders).
 //
 // Args:
 //
@@ -676,7 +676,7 @@ func reachApp(ctx context.Context, f Flags, p *plan) error {
 		return errors.New(i18n.T("runner.appUnreachable", "url", p.appURL, "error", err))
 	}
 	if pv, perr := releases.ParseVersion(v); perr == nil {
-		least := releases.Version{Major: 7, Minor: 3}
+		least := releases.Version{Major: 7, Minor: 8}
 		if p.role == compose.RoleBuilder {
 			least = releases.Version{Major: 7, Minor: 9}
 		}

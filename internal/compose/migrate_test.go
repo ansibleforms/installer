@@ -108,7 +108,7 @@ func TestPrepareMigrationOutbound(t *testing.T) {
 	}
 	// the compose file : the installer's Runner, at the version, its container af_rte
 	compose := readFile(t, filepath.Join(st.Dir, "docker-compose.yml"))
-	if !strings.Contains(compose, "written by the AnsibleForms installer") || !strings.Contains(compose, "container_name: af_rte") || !strings.Contains(compose, "ansibleforms-rte-full:7.3.0") {
+	if !strings.Contains(compose, "written by the AnsibleForms installer") || !strings.Contains(compose, "container_name: af_rte") || !strings.Contains(compose, "hostname: af-rte") || !strings.Contains(compose, "ansibleforms-rte-full:7.3.0") {
 		t.Errorf("compose file:\n%s", compose)
 	}
 	// the vars files and uploads reach every job read-only, at their paths in the app

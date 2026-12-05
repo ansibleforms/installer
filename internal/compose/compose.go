@@ -500,6 +500,10 @@ services:
   rte:
     image: {{IMAGE}}
     container_name: {{NAME}}_rte
+    # a fixed host name : the runner labels its jobs' containers with it, so after a recreate
+    # (an upgrade, a changed setting) it finds the jobs it was running ; without one it would
+    # take the new container's id and lose them
+    hostname: {{NAME}}-rte
     restart: unless-stopped
     user: "${RTE_USER:-1000}"
     group_add:

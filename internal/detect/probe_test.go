@@ -8,8 +8,9 @@ import (
 	"time"
 )
 
-// the app answers its version endpoint; an RTE its liveness probe and asks its token for
-// the rest; another service's /live is not an RTE; nothing listening is nothing
+// the app answers its version endpoint; a runner its liveness probe and asks its token for
+// the rest (the Node runner on /rte/v1/health, the Go runner on its socket, or says on /ready);
+// another service's /live is not a runner's; nothing listening is nothing
 func TestProbePort(t *testing.T) {
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -49,6 +50,62 @@ func TestProbePort(t *testing.T) {
 	}
 	if a := ProbePort(ctx, serverPort(t, rte)); !a.RTE || a.App || !a.HTTPS {
 		t.Errorf("rte: %+v", a)
+	}
+	// the Go runner : its socket asks its token (inbound), else /ready says whether the
+	// controller welcomed it (outbound), connected or not
+	for name, h := range map[string]http.HandlerFunc{
+		"go inbound": func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/live":
+				_, _ = w.Write([]byte(`{"status":"live"}`))
+			case "/rte/v1/socket":
+				w.WriteHeader(http.StatusUnauthorized)
+			default:
+				http.NotFound(w, r)
+			}
+		},
+		"go outbound": func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/live":
+				_, _ = w.Write([]byte(`{"status":"live"}`))
+			case "/ready":
+				_, _ = w.Write([]byte(`{"status":"ready"}`))
+			default:
+				http.NotFound(w, r)
+			}
+		},
+		"go outbound, not connected": func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/live":
+				_, _ = w.Write([]byte(`{"status":"live"}`))
+			case "/ready":
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"status":"not ready","reason":"not connected to the controller"}`))
+			default:
+				http.NotFound(w, r)
+			}
+		},
+	} {
+		srv := httptest.NewServer(h)
+		if a := ProbePort(ctx, serverPort(t, srv)); !a.RTE || a.App || a.HTTPS {
+			t.Errorf("%s: %+v", name, a)
+		}
+		srv.Close()
+	}
+	// another service's /live and /ready are not a runner's
+	readyOther := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/live":
+			_, _ = w.Write([]byte(`{"status":"live"}`))
+		case "/ready":
+			_, _ = w.Write([]byte(`{"status":"up"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer readyOther.Close()
+	if a := ProbePort(ctx, serverPort(t, readyOther)); a.App || a.RTE {
+		t.Errorf("another service's /ready: %+v", a)
 	}
 	if a := ProbePort(ctx, serverPort(t, other)); a.App || a.RTE {
 		t.Errorf("another service: %+v", a)

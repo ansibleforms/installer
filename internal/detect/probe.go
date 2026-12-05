@@ -23,9 +23,9 @@ type Answer struct {
 }
 
 // ProbePort asks a port of this server what it is, over HTTPS then HTTP, with GET requests
-// that need no sign-in and change nothing: the app's /api/v2/version, else an RTE's /live
-// (with /rte/v1/health asking for its token, so another service's /live is not taken for
-// one).
+// that need no sign-in and change nothing: the app's /api/v2/version, else a runner's /live
+// (with what only a runner answers besides, runnerAnswers, so another service's /live is not
+// taken for one).
 //
 // Args:
 //
@@ -65,12 +65,41 @@ func ProbePort(ctx context.Context, port int) Answer {
 		if json.Unmarshal(body, &live) != nil || live.Status != "live" {
 			return Answer{}
 		}
-		if status, _, err = get(ctx, client, base+"/rte/v1/health"); err == nil && status == http.StatusUnauthorized {
+		if runnerAnswers(ctx, client, base) {
 			return Answer{RTE: true, HTTPS: scheme == "https"}
 		}
 		return Answer{}
 	}
 	return Answer{}
+}
+
+// runnerAnswers tells whether what answered /live is a runner: the Node runner asks its token
+// on /rte/v1/health, the Go runner on its socket (/rte/v1/socket, inbound), and an outbound Go
+// runner, with no socket of its own, says on /ready whether the controller welcomed it.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	client: the HTTP client.
+//	base: the scheme, host and port.
+//
+// Returns:
+//
+//	True when a runner answers.
+func runnerAnswers(ctx context.Context, client *http.Client, base string) bool {
+	for _, path := range []string{"/rte/v1/health", "/rte/v1/socket"} {
+		if status, _, err := get(ctx, client, base+path); err == nil && status == http.StatusUnauthorized {
+			return true
+		}
+	}
+	status, body, err := get(ctx, client, base+"/ready")
+	if err != nil || (status != http.StatusOK && status != http.StatusServiceUnavailable) {
+		return false
+	}
+	var ready struct {
+		Status string `json:"status"`
+	}
+	return json.Unmarshal(body, &ready) == nil && (ready.Status == "ready" || ready.Status == "not ready")
 }
 
 // get sends a GET and reads a little of the answer.

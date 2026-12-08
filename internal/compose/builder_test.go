@@ -64,7 +64,7 @@ func TestInstallBuilder(t *testing.T) {
 		}
 	}
 	env, _ := os.ReadFile(filepath.Join(h.dir, ".env"))
-	for _, want := range []string{"CONTROLLER_URL=https://forms.example.com", "RTE_NAME=af-builder", "RTE_TOKEN=" + res.Token, "RTE_JOIN_TOKEN=afj_x", "CONTROLLER_TLS_VERIFY=0"} {
+	for _, want := range []string{"CONTROLLER_URL=https://forms.example.com", "RTE_NAME=af-builder", "RTE_TOKEN=" + res.Token, "RTE_JOIN_TOKEN=afj_x", "CONTROLLER_TLS_VERIFY=0", "# BUILDER_MAX_JOBS=1"} {
 		if !strings.Contains(string(env), want) {
 			t.Errorf(".env lacks %s", want)
 		}

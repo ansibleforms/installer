@@ -209,6 +209,8 @@ func writeBuilderEnv(l layout, o compose.Options, port int) (*compose.Result, er
 		fmt.Sprintf("PORT=%d", port),
 		"LISTEN_HOST=127.0.0.1",
 		"HOME="+l.home(),
+		"# how many builds it runs at once (1 by default) : more on a host with the CPU, memory and disk",
+		"# BUILDER_MAX_JOBS=1",
 	)
 	if err := os.MkdirAll(l.data(), 0o750); err != nil {
 		return nil, err

@@ -118,7 +118,7 @@ func TestInstallBuilder(t *testing.T) {
 	}
 	env, _ := os.ReadFile(l.env("builder"))
 	for _, want := range []string{"CONTROLLER_URL=https://app", "RTE_NAME=builder-7", "RTE_TOKEN=given-token-0123456789", "RTE_JOIN_TOKEN=afj_x",
-		"CONTROLLER_TLS_VERIFY=0", "BUILDER_WORK_PATH=" + l.data(), "BUILDKIT_HOST=unix:///run/buildkit/buildkitd.sock", "LISTEN_HOST=127.0.0.1"} {
+		"CONTROLLER_TLS_VERIFY=0", "BUILDER_WORK_PATH=" + l.data(), "BUILDKIT_HOST=unix:///run/buildkit/buildkitd.sock", "LISTEN_HOST=127.0.0.1", "# BUILDER_MAX_JOBS=1"} {
 		if !strings.Contains(string(env), want+"\n") {
 			t.Errorf("builder.env lacks %s:\n%s", want, env)
 		}

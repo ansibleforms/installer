@@ -150,6 +150,7 @@ func writeBuilder(o Options) (*Result, error) {
 	if r.TrustAppCert {
 		lines = append(lines, "# the controller's certificate is self-signed : accepted as it is", "CONTROLLER_TLS_VERIFY=0")
 	}
+	lines = append(lines, "# how many builds it runs at once (1 by default) : more on a host with the CPU, memory and disk", "# BUILDER_MAX_JOBS=1")
 	// its compose file and its settings, the settings readable by their owner only
 	for _, f := range []struct {
 		name, content string

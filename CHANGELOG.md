@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- **A runner's jobs may write the roles and collections**: the Galaxy install playbook works again
+  ([ansibleforms/ansibleforms#1758](https://github.com/ansibleforms/ansibleforms/issues/1758)).
+
 ## 7.11.0
 
 AnsibleForms 7.11.0.

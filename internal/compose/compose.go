@@ -531,12 +531,12 @@ services:
 `
 
 // jobMounts is what every job gets from ./data, as the playbooks had it in the RTE's own
-// container before 7.9.0 : the ansible.cfg, roles and collections, the SSH key and the git
-// settings, the libraries the pip install playbook adds, and the vars files and uploads
-// (read-only, at their paths in the app).
+// container before 7.9.0 : the ansible.cfg, the roles and collections (writable : the Galaxy
+// install playbook adds to them), the SSH key and the git settings, the libraries the pip
+// install playbook adds, and the vars files and uploads (read-only, at their paths in the app).
 const jobMounts = "/app/dist/persistent/ansible/ansible.cfg:/etc/ansible/ansible.cfg," +
-	"/app/dist/persistent/ansible/roles:/etc/ansible/roles," +
-	"/app/dist/persistent/ansible/collections:/etc/ansible/collections," +
+	"/app/dist/persistent/ansible/roles:/etc/ansible/roles:rw," +
+	"/app/dist/persistent/ansible/collections:/etc/ansible/collections:rw," +
 	"/app/dist/persistent/ssh:/home/node/.ssh:rw," +
 	"/app/dist/persistent/git/.gitconfig:/home/node/.gitconfig," +
 	"/app/dist/persistent/python:/app/dist/persistent/python:rw," +

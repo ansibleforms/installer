@@ -111,8 +111,9 @@ func TestPrepareMigrationOutbound(t *testing.T) {
 	if !strings.Contains(compose, "written by the AnsibleForms installer") || !strings.Contains(compose, "container_name: af_rte") || !strings.Contains(compose, "hostname: af-rte") || !strings.Contains(compose, "ansibleforms-rte-full:7.3.0") {
 		t.Errorf("compose file:\n%s", compose)
 	}
-	// the vars files and uploads reach every job read-only, at their paths in the app
-	for _, m := range []string{",/app/dist/persistent/vars:/app/dist/persistent/vars,", ",/app/dist/persistent/uploads:/app/dist/persistent/uploads\n"} {
+	// the vars files and uploads reach every job read-only, at their paths in the app ; the
+	// roles and collections writable, for the Galaxy install playbook (issue #1758 of the app)
+	for _, m := range []string{",/app/dist/persistent/vars:/app/dist/persistent/vars,", ",/app/dist/persistent/uploads:/app/dist/persistent/uploads\n", "/etc/ansible/roles:rw,", "/etc/ansible/collections:rw,"} {
 		if !strings.Contains(compose, m) {
 			t.Errorf("RTE_JOB_MOUNTS lacks %q", m)
 		}

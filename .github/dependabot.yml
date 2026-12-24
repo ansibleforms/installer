@@ -22,6 +22,17 @@ updates:
       prefix: build
       include: scope
 
+  # The BuildKit of a native Builder. Its pull request needs the archives' new checksums too:
+  # CI prints them
+  - package-ecosystem: docker
+    open-pull-requests-limit: 100
+    directory: /internal/native/buildkit
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+
   - package-ecosystem: github-actions
 
     open-pull-requests-limit: 100

@@ -80,16 +80,11 @@ A new or changed text goes into all eleven catalogs, with the app's own words fo
 
 ## BuildKit's version
 
-A native Builder runs the BuildKit release that `BuildkitVersion` in `internal/native/builder.go` pins, and an upgrade moves it there.
-Dependabot does not see that constant, so it is bumped by hand, best together with the `moby/buildkit` image of the builder's Dockerfile.
+A native Builder runs the BuildKit release of the tag in `internal/native/buildkit/Dockerfile`, and an upgrade moves it there.
+Dependabot proposes new ones; take them best together with the `moby/buildkit` image of the builder's Dockerfile.
 
-moby/buildkit publishes no checksum files: the SHA-256 of both archives is pinned next to the version, in `buildkitSums`, and checked on download.
-Take them from GitHub's digests of the release's assets, then run the tests:
-
-```bash
-gh api repos/moby/buildkit/releases/tags/v0.35.1 \
-  --jq '.assets[] | select(.name | test("linux-(amd|arm)64.tar.gz$")) | "\(.digest) \(.name)"'
-```
+moby/buildkit publishes no checksum files, so the SHA-256 of both archives is pinned in `buildkitSums` (`internal/native/builder.go`).
+On a new version CI fails until they are the release's, and prints the two lines to put there on the pull request's branch.
 
 ---
 

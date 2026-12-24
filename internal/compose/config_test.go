@@ -144,6 +144,42 @@ func TestRestoreConfig(t *testing.T) {
 	none.Restore(ctx, sh)
 }
 
+// TestRestoreConfigNeverEmpty checks the config file kept as it is, and the folders in place, when
+// the saved copy cannot be read, is empty, or arrives cut short.
+func TestRestoreConfigNeverEmpty(t *testing.T) {
+	b := fakebin.New(t)
+	realShell(t, b)
+	was := geteuid
+	geteuid = func() int { return 0 }
+	defer func() { geteuid = was }()
+	data := t.TempDir()
+	moveConfig(t, data)
+	empty := filepath.Join(t.TempDir(), "empty.yaml")
+	whole := filepath.Join(t.TempDir(), "whole.yaml")
+	_ = os.WriteFile(empty, nil, 0o600)
+	_ = os.WriteFile(whole, []byte(configBefore), 0o600)
+	sh := dataShell(system.Docker, data)
+	cut := func(script string, args ...string) (string, string, []string) {
+		dir, name, argv := sh(script, args...)
+		return dir, name, append([]string{"-c", "head -c 5 | sh -c \"$@\"", "sh"}, argv[1:]...)
+	}
+	for name, c := range map[string]struct {
+		file string
+		sh   DataShell
+	}{"missing": {"/none.yaml", sh}, "empty": {empty, sh}, "cut short": {whole, cut}} {
+		(&SavedConfig{File: c.file, Path: "config.yaml", Version: "7.13.0", Made: []string{"roles"}}).Restore(context.Background(), c.sh)
+		if got, _ := os.ReadFile(filepath.Join(data, "config.yaml")); string(got) != "{}\n" {
+			t.Errorf("%s: config.yaml %q", name, got)
+		}
+		if _, err := os.Stat(filepath.Join(data, "roles", "roles.yaml")); err != nil {
+			t.Errorf("%s: roles moved without config.yaml back", name)
+		}
+		if _, err := os.Stat(filepath.Join(data, "config.yaml.restore")); err == nil {
+			t.Errorf("%s: a partial copy left", name)
+		}
+	}
+}
+
 // TestDataShell checks how a script reaches the data folder: directly as root or as its owner,
 // through podman unshare, through a container for another user of Docker.
 func TestDataShell(t *testing.T) {

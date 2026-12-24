@@ -157,11 +157,26 @@ func upgrade(ctx context.Context, f Flags) error {
 	if reapply {
 		question, button = i18n.T("upgrade.reapply", "version", to.String()), i18n.T("upgrade.apply")
 	}
+	// on Kubernetes with an external database, which the installer cannot back up : asked first
+	// whether the person did
+	external := false
+	if st.Mode == state.Kubernetes {
+		if external, err = kubeExternalDatabase(ctx, st); err != nil {
+			return err
+		}
+	}
+	backupHelp := i18n.T("upgrade.backupHelp")
+	if external {
+		if err := confirmExternal(f); err != nil {
+			return err
+		}
+		backupHelp = i18n.T("upgrade.externalNoBackup")
+	}
 	def := true
 	if releases.HasBreaking(skipped) {
 		question, def = i18n.T("upgrade.confirmBreaking"), f.Yes
 	}
-	ui.Explain(strings.Join(append([]string{i18n.T("upgrade.backupHelp")}, prep.Describe(to.String())...), "\n\n"))
+	ui.Explain(strings.Join(append([]string{backupHelp}, prep.Describe(to.String())...), "\n\n"))
 	ok, err := ui.Confirm(question, button, i18n.T("app.cancel"), def)
 	if err != nil || !ok {
 		if err == nil || errors.Is(err, ui.ErrBack) {
@@ -178,12 +193,16 @@ func upgrade(ctx context.Context, f Flags) error {
 		if f.Values != "" {
 			st.ExtraValues = kube.ExtraFile(f.Values)
 		}
-		undo, err := kubeUpgrade(ctx, st, to.String())
+		undo, err := kubeUpgrade(ctx, st, to.String(), external)
 		if err != nil {
 			if undo == nil {
 				return err
 			}
-			return offerRollback(ctx, f, err, func() error { return kubeRollback(ctx, st, undo) })
+			question := i18n.T("upgrade.rollback")
+			if external {
+				question = i18n.T("upgrade.rollbackExternal")
+			}
+			return offerRollback(question, err, func() error { return kubeRollback(ctx, st, undo) })
 		}
 	case state.Native:
 		undo, err := nativeUpgrade(ctx, st, to.String())
@@ -191,7 +210,7 @@ func upgrade(ctx context.Context, f Flags) error {
 			if undo == nil {
 				return err
 			}
-			return offerRollback(ctx, f, err, func() error { return nativeRollback(ctx, st, undo) })
+			return offerRollback(i18n.T("upgrade.rollback"), err, func() error { return nativeRollback(ctx, st, undo) })
 		}
 	default:
 		undo, err := composeUpgrade(ctx, st, to.String(), prep)
@@ -199,7 +218,7 @@ func upgrade(ctx context.Context, f Flags) error {
 			if undo == nil {
 				return err
 			}
-			return offerRollback(ctx, f, err, func() error { return composeRollback(ctx, st, undo) })
+			return offerRollback(i18n.T("upgrade.rollback"), err, func() error { return composeRollback(ctx, st, undo) })
 		}
 	}
 	done := i18n.T("upgrade.doneFrom", "from", from.String())
@@ -261,21 +280,43 @@ func pickUpgrade(ctx context.Context, f Flags, from releases.Version) (releases.
 	return releases.ParseVersion(s)
 }
 
+// confirmExternal warns that the installer cannot back up an external database, and asks whether
+// the person did. Unattended, only --yes says so.
+//
+// Args:
+//
+//	f: the flags.
+//
+// Errors:
+//
+//	ErrAborted when it is not backed up, or, unattended without --yes, how to go on.
+func confirmExternal(f Flags) error {
+	if ui.Unattended && !f.Yes {
+		return errors.New(i18n.T("upgrade.externalUnattended"))
+	}
+	ui.Warn(i18n.T("upgrade.external"))
+	ui.Explain(i18n.T("upgrade.externalHelp"))
+	ok, err := ui.Confirm(i18n.T("upgrade.externalConfirm"), i18n.T("app.yes"), i18n.T("app.no"), f.Yes)
+	if errors.Is(err, ui.ErrBack) || err == nil && !ok {
+		return ui.ErrAborted
+	}
+	return err
+}
+
 // offerRollback says the upgrade failed and offers to go back.
 //
 // Args:
 //
-//	ctx: the context, to cancel.
-//	f: the flags.
+//	question: the question asked, which says what happens to the database.
 //	cause: why the upgrade failed.
 //	rollback: going back.
 //
 // Errors:
 //
 //	The cause, or the rollback's own error.
-func offerRollback(ctx context.Context, f Flags, cause error, rollback func() error) error {
+func offerRollback(question string, cause error, rollback func() error) error {
 	ui.Fail(i18n.T("upgrade.failed", "error", cause))
-	ok, err := ui.Confirm(i18n.T("upgrade.rollback"), i18n.T("app.yes"), i18n.T("app.no"), true)
+	ok, err := ui.Confirm(question, i18n.T("app.yes"), i18n.T("app.no"), true)
 	if err != nil || !ok {
 		return cause
 	}

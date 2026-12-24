@@ -274,7 +274,8 @@ func TestNewProjectName(t *testing.T) {
 	}
 }
 
-// what the new RTE's log says of its connection (rte/socket/rte-socket.js)
+// what the new RTE's log says of its connection : the texts of 7.3 to 7.7 ("the app"), then
+// those of 7.8.0 and later ("the controller"), of the RTE in Node.js and of the Go Runner
 func TestConnection(t *testing.T) {
 	cases := []struct{ log, want string }{
 		{"", ""},
@@ -286,6 +287,17 @@ func TestConnection(t *testing.T) {
 		// refused : the seed, the token
 		{"warning: RTE 'rte72': the app refused the socket (409): {\"error\":\"runner 'rte72' is managed by the config seed in database mode: set rte_mode: outbound for it in the seed\"}\n", connRefused},
 		{"error: RTE 'rte72': the app refused the registration (401): the token of RTE 'rte72' is not the one stored for its runner\r\n", connRefused},
+		{"warning: RTE 'rte72': cannot reach the app: the app refused this RTE's token (HTTP 401): check RTE_TOKEN\n", connRefused},
+		// from 7.8.0 : the controller, and a Runner
+		{"2026-12-24T10:00:00.000Z notice: Runner 'rte72': dialing the controller at wss://forms.example.com/api/v2/rte/socket\n", ""},
+		{"notice: RTE 'rte72': connected to the controller (node af-1)\n", connConnected},
+		{"2026-12-24T10:00:00.000Z notice: Runner 'rte72': connected to the controller (node af-1)\n", connConnected},
+		{"error: not connected to the controller: the job's files cannot be fetched\n", ""},
+		{"notice: Runner 'rte72': connected to the controller (node af-1)\nwarning: Runner 'rte72': waiting for an admin to approve it in Connections > Runners (token ab12-cd34)\n", connPending},
+		{"warning: Runner 'rte72': asked to join as inbound runner 'rte72': the controller dials it once an admin approves it\n", connPending},
+		{"warning: Runner 'rte72': cannot reach the controller at wss://forms.example.com: the controller refused this runner's token (HTTP 401): check RTE_TOKEN: dialing again in 5 minute(s)\n", connRefused},
+		{"warning: Runner 'rte72': the controller refused this runner (4403): dialing again in 5 minute(s), or restart it once an admin acted\n", connRefused},
+		{"error: Runner 'rte72': the controller refused the registration (409): a runner of that name exists\n", connRefused},
 	}
 	for _, c := range cases {
 		got, line := Connection(c.log)
@@ -324,7 +336,7 @@ func TestUndoCurrent(t *testing.T) {
 func TestMigrateRunnerOutbound(t *testing.T) {
 	h := newHost(t)
 	st, m := runner72(t)
-	t.Setenv("LOGS", "x\nconnected to the app at https://forms.example.com\n")
+	t.Setenv("LOGS", "x\nnotice: Runner 'rte72': connected to the controller (node af-1)\n")
 	undo, res, err := MigrateRunner(context.Background(), st, "7.3.0", m)
 	if err != nil {
 		t.Fatal(err)
@@ -348,7 +360,7 @@ func TestMigrateRunnerInbound(t *testing.T) {
 	st, m := runner72(t)
 	st.Runtime = "podman"
 	m.Mode, m.Host, m.Port, m.OldContainers = "inbound", "10.0.0.5", listenPort(t), []string{"old_rte"}
-	t.Setenv("LOGS", "connected to the app")
+	t.Setenv("LOGS", "notice: Runner 'rte72': connected to the controller (node af-1)")
 	t.Setenv("FAIL", "podman rm")
 	_ = os.Remove(filepath.Join(os.Getenv("PATH"), "systemctl"))
 	if _, _, err := MigrateRunner(context.Background(), st, "7.3.0", m); err != nil {
@@ -357,7 +369,7 @@ func TestMigrateRunnerInbound(t *testing.T) {
 	st, m = runner72(t)
 	m.Mode, m.Host, m.Port = "inbound", "10.0.0.5", 1
 	t.Setenv("FAIL", "docker stop")
-	t.Setenv("LOGS", "connected to the app")
+	t.Setenv("LOGS", "notice: Runner 'rte72': connected to the controller (node af-1)")
 	if _, _, err := MigrateRunner(context.Background(), st, "7.3.0", m); err != nil {
 		t.Errorf("the old ones not stopped only warn: %v", err)
 	}
@@ -384,10 +396,12 @@ func TestMigrateRunnerFails(t *testing.T) {
 			m.Mode, m.Host, m.Port = "inbound", "10.0.0.5", listenPort(t)
 			t.Setenv("FAIL", "docker stop")
 		},
-		"up":      func(t *testing.T, st *state.State, m *Migration) { t.Setenv("FAIL", " up -d") },
-		"refused": func(t *testing.T, st *state.State, m *Migration) { t.Setenv("LOGS", "the app refused this runner") },
+		"up": func(t *testing.T, st *state.State, m *Migration) { t.Setenv("FAIL", " up -d") },
+		"refused": func(t *testing.T, st *state.State, m *Migration) {
+			t.Setenv("LOGS", "Runner 'rte72': the controller refused this runner (4403)")
+		},
 		"state": func(t *testing.T, st *state.State, m *Migration) {
-			t.Setenv("LOGS", "connected to the app")
+			t.Setenv("LOGS", "notice: Runner 'rte72': connected to the controller (node af-1)")
 			t.Setenv("XDG_CONFIG_HOME", filepath.Join(st.Dir, ".env"))
 		},
 	} {

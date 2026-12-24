@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -495,6 +496,28 @@ const (
 	restoreScript = `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot`
 )
 
+// backupPath names a file of a release's backups, next to the state, and makes their folder.
+//
+// Args:
+//
+//	st: the installation.
+//	ext: the file's extension (sql).
+//
+// Returns:
+//
+//	The file's path (<release>-<version>-<time>.<ext>).
+//
+// Errors:
+//
+//	When the folder cannot be made.
+func backupPath(st *state.State, ext string) (string, error) {
+	dir := filepath.Join(filepath.Dir(state.Path()), "backups")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, fmt.Sprintf("%s-%s-%s.%s", st.Release, st.Version, time.Now().Format("20060102-150405"), ext)), nil
+}
+
 // Backup dumps the database of the chart's MySQL into a file on this machine.
 //
 // Args:
@@ -510,16 +533,86 @@ const (
 //
 //	When the dump fails (an external database is backed up by its own means).
 func Backup(ctx context.Context, st *state.State) (string, error) {
-	dir := filepath.Join(filepath.Dir(state.Path()), "backups")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	dump, err := backupPath(st, "sql")
+	if err != nil {
 		return "", err
 	}
-	dump := filepath.Join(dir, fmt.Sprintf("%s-%s-%s.sql", st.Release, st.Version, time.Now().Format("20060102-150405")))
 	ui.Step(i18n.T("compose.dumping"))
 	if err := system.ToFile(ctx, "", dump, "kubectl", "-n", st.Namespace, "exec", mysqlDeploy(st), "--", "sh", "-c", dumpScript); err != nil {
 		return "", errors.New(i18n.T("kube.backupFailed", "error", err))
 	}
 	return dump, nil
+}
+
+// ExternalDatabase tells whether a release uses a database of the person's own: mysql.enabled is
+// false in its values, and the chart then runs no MySQL the installer could back up.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	st: the installation.
+//
+// Returns:
+//
+//	True for an external database; always false for a Runner and a builder, which have none.
+//
+// Errors:
+//
+//	When helm cannot tell the release's values.
+func ExternalDatabase(ctx context.Context, st *state.State) (bool, error) {
+	if !hasDatabase(st) {
+		return false, nil
+	}
+	// --all : the chart's defaults too, as most releases do not set mysql.enabled
+	out, err := system.Output(ctx, "", "helm", "get", "values", st.Release, "--namespace", st.Namespace, "--all", "--output", "json")
+	if err != nil {
+		return false, err
+	}
+	var v struct {
+		MySQL struct {
+			Enabled *bool `json:"enabled"`
+		} `json:"mysql"`
+	}
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		return false, fmt.Errorf("helm get values %s: %w", st.Release, err)
+	}
+	return v.MySQL.Enabled != nil && !*v.MySQL.Enabled, nil
+}
+
+// hasDatabase tells whether an installation is a controller: a Runner and a builder have no
+// database, their controller holds the data.
+//
+// Args:
+//
+//	st: the installation.
+//
+// Returns:
+//
+//	True for a controller.
+func hasDatabase(st *state.State) bool {
+	return st.Role != "runner" && st.Role != "builder"
+}
+
+// revision is the number of a release's newest revision, a failed one too.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	st: the installation.
+//
+// Returns:
+//
+//	The revision, 0 when helm cannot tell.
+func revision(ctx context.Context, st *state.State) int {
+	out, err := system.Output(ctx, "", "helm", "status", st.Release, "--namespace", st.Namespace, "--output", "json")
+	if err != nil {
+		return 0
+	}
+	var r struct {
+		Version int `json:"version"`
+	}
+	_ = json.Unmarshal([]byte(out), &r)
+	return r.Version
 }
 
 // serverDeploy is the chart's app Deployment of a release.
@@ -552,13 +645,14 @@ func dataShell(st *state.State) compose.DataShell {
 	}
 }
 
-// Undo is what a failed upgrade needs to go back: the version, the dump ("" : a Runner or a
-// builder, which have none) and, for an upgrade that crosses 7.11.0, the config.yaml before it
-// (nil : it does not).
+// Undo is what a failed upgrade needs to go back: the version, the release's revision (0 when
+// helm could not tell it), the dump before it ("" for an external database, a Runner and a
+// builder) and, for an upgrade that crosses 7.11.0, the config.yaml before it (nil : it does not).
 type Undo struct {
-	Version string
-	Dump    string
-	Config  *compose.SavedConfig
+	Version  string
+	Revision int
+	Dump     string
+	Config   *compose.SavedConfig
 }
 
 // Upgrade moves the release to another chart version (the app's), after a backup of a
@@ -570,6 +664,7 @@ type Undo struct {
 //	ctx: the context, to cancel.
 //	st: the installation (saved with the new version).
 //	to: the version.
+//	external: the database is the person's own (ExternalDatabase): they backed it up, no dump.
 //
 // Returns:
 //
@@ -577,22 +672,35 @@ type Undo struct {
 //
 // Errors:
 //
-//	When the backup or helm fails.
-func Upgrade(ctx context.Context, st *state.State, to string) (*Undo, error) {
+//	When the dump or helm fails.
+func Upgrade(ctx context.Context, st *state.State, to string, external bool) (*Undo, error) {
 	undo := &Undo{Version: st.Version}
-	if st.Role != "runner" && st.Role != "builder" {
+	if hasDatabase(st) && !external {
 		var err error
 		if undo.Dump, err = Backup(ctx, st); err != nil {
 			return nil, err
 		}
 		ui.Done(i18n.T("compose.backedUp", "file", undo.Dump))
-		// config.yaml, which 7.11.0 takes the roles, categories and constants out of
-		if undo.Config, err = compose.SaveConfig(ctx, dataShell(st), st.Version, to, "", strings.TrimSuffix(undo.Dump, ".sql")+".config.yaml"); err != nil {
+	}
+	// config.yaml, which 7.11.0 takes the roles, categories and constants out of ; it is in the
+	// app's volume, also with an external database
+	if hasDatabase(st) {
+		dest, err := backupPath(st, "config.yaml")
+		if err != nil {
+			return nil, err
+		}
+		if undo.Config, err = compose.SaveConfig(ctx, dataShell(st), st.Version, to, "", dest); err != nil {
 			return nil, err
 		}
 	}
+	undo.Revision = revision(ctx, st)
 	ui.Step(i18n.T("kube.upgrading", "release", st.Release, "version", to))
 	if err := system.Run(ctx, "", "helm", helmArgs(st, to)...); err != nil {
+		// no new revision (a chart not published yet, values the chart refuses) : the release
+		// is as it was, and a rollback would take it to the revision before
+		if undo.Revision != 0 && revision(ctx, st) == undo.Revision {
+			undo = nil
+		}
 		return undo, chartHint(err, to)
 	}
 	st.Version = to
@@ -600,8 +708,7 @@ func Upgrade(ctx context.Context, st *state.State, to string) (*Undo, error) {
 	return undo, st.Save()
 }
 
-// Rollback goes back to the release's previous revision, puts back the config.yaml of before
-// 7.11.0 and loads the dump, both made before the upgrade.
+// Rollback goes back to the release's revision before the upgrade and loads the dump made then.
 //
 // Args:
 //
@@ -614,7 +721,11 @@ func Upgrade(ctx context.Context, st *state.State, to string) (*Undo, error) {
 //	When a step fails.
 func Rollback(ctx context.Context, st *state.State, undo *Undo) error {
 	ui.Step(i18n.T("compose.rollingBack", "version", undo.Version))
-	if err := system.Run(ctx, "", "helm", "rollback", st.Release, "--namespace", st.Namespace, "--wait", "--timeout", "15m"); err != nil {
+	args := []string{"rollback", st.Release}
+	if undo.Revision != 0 {
+		args = append(args, strconv.Itoa(undo.Revision))
+	}
+	if err := system.Run(ctx, "", "helm", append(args, "--namespace", st.Namespace, "--wait", "--timeout", "15m")...); err != nil {
 		return err
 	}
 	// in the previous version's pod : the new one's may not run at all, which is why it goes

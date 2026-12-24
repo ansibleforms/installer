@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,11 +34,17 @@ const (
 	// the folders that are there already
 	listConfigScript = `for d in roles categories constants; do [ ! -e "$d" ] || echo "$d"; done`
 	saveConfigScript = configFile + `[ ! -f "$f" ] || cat "$f"`
-	// $2 : "saved" when the config file is on the standard input ; $3 : what a folder moved aside
+	// $2 : the size of the config file on the standard input ("" : there is none) ; $3 : what a folder moved aside
 	// is called after its name ; then the folders. A config file that is read only (a ConfigMap)
-	// is left: the new version could not change it either. Prints what it moved, by its new name.
+	// is left: the new version could not change it either. It is written from a copy beside it, once
+	// that one is whole: a standard input that ends early leaves it as it is, never empty. Prints
+	// what it moved, by its new name.
 	restoreConfigScript = configFile + `saved="$2"; suffix="$3"; shift 3
-[ -z "$saved" ] || { [ -e "$f" ] && [ ! -w "$f" ]; } || cat > "$f" || exit 1
+if [ -n "$saved" ] && { [ ! -e "$f" ] || [ -w "$f" ]; }; then
+  (umask 077; cat > "$f.restore") && [ "$(wc -c < "$f.restore")" -eq "$saved" ] || { rm -f "$f.restore"; echo "$f could not be written" >&2; exit 1; }
+  cat "$f.restore" > "$f" || exit 1
+  rm -f "$f.restore"
+fi
 for d in "$@"; do
   [ -e "$d" ] || continue
   mv "$d" "$d.$suffix" || exit 1
@@ -136,7 +143,11 @@ func (c *SavedConfig) Restore(ctx context.Context, sh DataShell) {
 	if c.File != "" {
 		var data []byte
 		data, err = os.ReadFile(c.File)
-		content, saved = string(data), "saved"
+		content, saved = string(data), strconv.Itoa(len(data))
+		// SaveConfig keeps no empty copy : one that is now would empty the config file
+		if err == nil && len(data) == 0 {
+			err = errors.New(c.File + ": empty")
+		}
 	}
 	var out string
 	if err == nil {

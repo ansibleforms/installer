@@ -11,13 +11,16 @@ version: 2
 #
 # Commit prefixes follow Conventional Commits: build for the Go modules built into the
 # installer, ci for the workflow actions.
+#
+# Every entry is checked every day at 05:00 UTC, weekends included (`daily` leaves them out).
 
 updates:
   - package-ecosystem: gomod
     open-pull-requests-limit: 100
     directory: /
     schedule:
-      interval: weekly
+      interval: cron
+      cronjob: '0 5 * * *'
     commit-message:
       prefix: build
       include: scope
@@ -28,7 +31,8 @@ updates:
     open-pull-requests-limit: 100
     directory: /internal/native/buildkit
     schedule:
-      interval: weekly
+      interval: cron
+      cronjob: '0 5 * * *'
     commit-message:
       prefix: build
       include: scope
@@ -38,6 +42,7 @@ updates:
     open-pull-requests-limit: 100
     directory: /
     schedule:
-      interval: weekly
+      interval: cron
+      cronjob: '0 5 * * *'
     commit-message:
       prefix: ci

@@ -162,7 +162,7 @@ func Fetch(ctx context.Context, version, dir string, only func(string) bool, kee
 	return ref, written, nil
 }
 
-// configFolders are the data folders of the roles, categories and constants, since 7.11.0.
+// configFolders are the data folders of the roles, categories and constants.
 var configFolders = []string{"data/roles", "data/categories", "data/constants"}
 
 // UpgradeAdds tells whether an upgrade adds a file of the docker repository's data folder when

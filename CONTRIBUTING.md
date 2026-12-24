@@ -84,7 +84,7 @@ A native Builder runs the BuildKit release of the tag in `internal/native/buildk
 Dependabot proposes new ones; take them best together with the `moby/buildkit` image of the builder's Dockerfile.
 
 moby/buildkit publishes no checksum files, so the SHA-256 of both archives is pinned in `buildkitSums` (`internal/native/builder.go`).
-On a new version CI fails until they are the release's, and prints the two lines to put there on the pull request's branch.
+The *Updates* workflow of ansibleforms/ansibleforms adds the new ones to Dependabot's pull request, once a day; CI fails until then.
 
 ---
 

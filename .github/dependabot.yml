@@ -22,8 +22,8 @@ updates:
       prefix: build
       include: scope
 
-  # The BuildKit of a native Builder. Its pull request needs the archives' new checksums too:
-  # CI prints them
+  # The BuildKit of a native Builder. The Updates workflow of ansibleforms/ansibleforms adds
+  # the archives' new checksums to its pull request, once a day: CI fails until then
   - package-ecosystem: docker
     open-pull-requests-limit: 100
     directory: /internal/native/buildkit

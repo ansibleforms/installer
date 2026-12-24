@@ -201,7 +201,7 @@ func TestChartHint(t *testing.T) {
 func TestUpgradeExtraValues(t *testing.T) {
 	b := cluster(t)
 	st := &state.State{Role: "builder", Release: "b", Namespace: "b", ValuesFile: "/v.yaml", ExtraValues: "/mine.yaml", Version: "7.7.0"}
-	if _, err := Upgrade(context.Background(), st, "7.8.0"); err != nil {
+	if _, err := Upgrade(context.Background(), st, "7.8.0", false); err != nil {
 		t.Fatal(err)
 	}
 	if !b.Called("helm upgrade --install b " + Chart + " --version 7.8.0 --namespace b --create-namespace --values /v.yaml --wait --timeout 15m --values /mine.yaml") {
@@ -220,43 +220,101 @@ func TestExtraFile(t *testing.T) {
 	}
 }
 
-// TestBackupUpgradeRollback checks the dump, the upgrade that makes one first, the rollback
-// that loads it, and each failure.
+// helmRevisions is a fake helm whose release is at revision 4, and at 5 once an upgrade started ;
+// the upgrade fails when UPGRADE is "started" (a new revision) or "refused" (none), and the
+// rollback with ROLLBACK=fail.
+func helmRevisions(t *testing.T, b *fakebin.Bin) {
+	t.Setenv("REV", filepath.Join(t.TempDir(), "rev"))
+	b.Add(t, "helm", `case "$1 ${UPGRADE:-}" in
+status*) if [ -e "$REV" ]; then echo '{"version":5}'; else echo '{"version":4}'; fi ;;
+"upgrade refused") echo "Error: chart not found" >&2; exit 1 ;;
+"upgrade started") echo > "$REV"; echo "Error: timed out" >&2; exit 1 ;;
+rollback*) [ "${ROLLBACK:-}" != fail ] ;;
+esac`)
+}
+
+// TestBackupUpgradeRollback checks the dump, the upgrade that makes one first, the rollback to
+// the revision before that loads it, and each failure : nothing to roll back when the release
+// did not change.
 func TestBackupUpgradeRollback(t *testing.T) {
 	b := cluster(t)
 	ctx := context.Background()
 	b.Add(t, "kubectl", `case "$*" in *mysqldump*) echo "-- dump" ;; esac`)
+	helmRevisions(t, b)
 	st := &state.State{Release: "af", Namespace: "forms", Version: "7.2.0"}
-	dump, err := Upgrade(ctx, st, "7.3.0")
-	if err != nil || st.Version != "7.3.0" || !strings.HasPrefix(filepath.Base(dump), "af-7.2.0-") {
-		t.Fatalf("upgrade %s, %v", dump, err)
+	undo, err := Upgrade(ctx, st, "7.3.0", false)
+	if err != nil || st.Version != "7.3.0" || !strings.HasPrefix(filepath.Base(undo.Dump), "af-7.2.0-") || undo.Version != "7.2.0" || undo.Revision != 4 {
+		t.Fatalf("upgrade %+v, %v", undo, err)
 	}
-	if err := Rollback(ctx, st, "7.2.0", dump); err != nil || st.Version != "7.2.0" || !b.Called("kubectl -n forms rollout restart deploy/af-server") {
-		t.Errorf("rollback %v", err)
+	if err := Rollback(ctx, st, undo); err != nil || st.Version != "7.2.0" || !b.Called("helm rollback af 4 --namespace forms --wait") || !b.Called("kubectl -n forms rollout restart deploy/af-server") {
+		t.Errorf("rollback %v, %q", err, b.Calls())
 	}
-	if err := Rollback(ctx, st, "7.2.0", ""); err != nil {
-		t.Errorf("rollback without a dump: %v", err)
+	// failed before a new revision : as it was ; once started, rolled back
+	t.Setenv("UPGRADE", "refused")
+	if undo, err := Upgrade(ctx, st, "7.3.0", false); err == nil || undo != nil {
+		t.Errorf("refused: %+v, %v", undo, err)
+	}
+	t.Setenv("UPGRADE", "started")
+	if undo, err := Upgrade(ctx, st, "7.3.0", false); err == nil || undo == nil || undo.Revision != 4 || undo.Dump == "" {
+		t.Errorf("started: %+v, %v", undo, err)
 	}
 	b.Add(t, "kubectl", `case "$*" in *"exec -i"*) exit 1 ;; esac`)
-	if err := Rollback(ctx, st, "7.2.0", dump); err == nil {
+	if err := Rollback(ctx, st, undo); err == nil {
 		t.Error("the restore failed")
 	}
-	b.Add(t, "helm", "exit 1")
-	if err := Rollback(ctx, st, "7.2.0", dump); err == nil {
+	t.Setenv("ROLLBACK", "fail")
+	if err := Rollback(ctx, st, undo); err == nil {
 		t.Error("helm rollback failed")
 	}
-	if _, err := Upgrade(ctx, st, "7.3.0"); err == nil {
-		t.Error("helm upgrade failed")
+	// a revision helm cannot tell : rolled back to the one before, as helm does by default
+	b.Add(t, "helm", "exit 1")
+	if undo, err := Upgrade(ctx, st, "7.3.0", false); err == nil || undo == nil || undo.Revision != 0 {
+		t.Errorf("revision unknown: %+v, %v", undo, err)
+	}
+	b.Add(t, "helm", "")
+	if err := Rollback(ctx, st, &Undo{Version: "7.2.0"}); err != nil || !b.Called("helm rollback af --namespace forms") {
+		t.Errorf("rollback without a revision nor a dump: %v", err)
 	}
 	b.Add(t, "kubectl", "exit 1")
-	if _, err := Upgrade(ctx, st, "7.3.0"); err == nil {
-		t.Error("the dump failed")
+	if undo, err := Upgrade(ctx, st, "7.3.0", false); err == nil || undo != nil {
+		t.Errorf("the dump failed: %+v, %v", undo, err)
 	}
 	file := filepath.Join(t.TempDir(), "file")
 	_ = os.WriteFile(file, nil, 0o600)
 	t.Setenv("XDG_CONFIG_HOME", file)
 	if _, err := Backup(ctx, st); err == nil {
 		t.Error("backups under a file")
+	}
+}
+
+// TestExternalDatabase checks mysql.enabled read from the release's values, helm not asked for a
+// Runner, values that cannot be read, and an upgrade that then makes no dump.
+func TestExternalDatabase(t *testing.T) {
+	b := cluster(t)
+	ctx := context.Background()
+	st := &state.State{Release: "af", Namespace: "forms", Version: "7.2.0", Role: "controller"}
+	for out, want := range map[string]bool{`{"mysql":{"enabled":false}}`: true, `{"mysql":{"enabled":true}}`: false, `{}`: false} {
+		b.Add(t, "helm", "echo '"+out+"'")
+		if got, err := ExternalDatabase(ctx, st); err != nil || got != want {
+			t.Errorf("%s: %v, %v", out, got, err)
+		}
+	}
+	if !b.Called("helm get values af --namespace forms --all --output json") {
+		t.Errorf("calls %q", b.Calls())
+	}
+	for _, body := range []string{"exit 1", "echo '{'"} {
+		b.Add(t, "helm", body)
+		if _, err := ExternalDatabase(ctx, st); err == nil {
+			t.Errorf("%s: no error", body)
+		}
+	}
+	if got, err := ExternalDatabase(ctx, &state.State{Role: "runner"}); err != nil || got {
+		t.Errorf("a Runner: %v, %v", got, err)
+	}
+	b.Add(t, "helm", "")
+	b.Add(t, "kubectl", "exit 1")
+	if undo, err := Upgrade(ctx, st, "7.3.0", true); err != nil || undo.Dump != "" || st.Version != "7.3.0" {
+		t.Errorf("no dump: %+v, %v", undo, err)
 	}
 }
 
@@ -318,8 +376,8 @@ func TestInstallUpgradeAgents(t *testing.T) {
 	b.Add(t, "kubectl", "exit 1")
 	for _, role := range []string{"runner", "builder"} {
 		st.Role, st.Version = role, "7.8.0"
-		if dump, err := Upgrade(ctx, st, "7.9.0"); err != nil || dump != "" || st.Version != "7.9.0" {
-			t.Errorf("%s: %q, %v", role, dump, err)
+		if undo, err := Upgrade(ctx, st, "7.9.0", false); err != nil || undo.Dump != "" || st.Version != "7.9.0" {
+			t.Errorf("%s: %+v, %v", role, undo, err)
 		}
 	}
 }

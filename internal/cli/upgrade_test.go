@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/ansibleforms/installer/internal/compose"
@@ -189,20 +190,70 @@ func TestUpgradeRollbacks(t *testing.T) {
 			t.Errorf("%s: %v, %v", c.mode, err, s.calls)
 		}
 		s.undo = false
-		if c.mode != state.Kubernetes {
-			if err := upgrade(ctx, Flags{Lang: "en", Version: "7.3.0"}); err == nil {
-				t.Errorf("%s: nothing to roll back", c.mode)
-			}
+		s.calls = nil
+		if err := upgrade(ctx, Flags{Lang: "en", Version: "7.3.0"}); err == nil || s.called(c.rb) {
+			t.Errorf("%s: nothing to roll back: %v, %v", c.mode, err, s.calls)
 		}
 	}
 	s := fakeServer(t)
 	answering(t, map[string][]tui.Answer{title("upgrade.rollback"): {no}})
-	if err := offerRollback(ctx, Flags{}, errors.New("cause"), func() error { return nil }); err == nil || s.called("x") {
+	if err := offerRollback(title("upgrade.rollback"), errors.New("cause"), func() error { return nil }); err == nil || s.called("x") {
 		t.Error("declined")
 	}
 	answering(t, map[string][]tui.Answer{})
-	if err := offerRollback(ctx, Flags{}, errors.New("cause"), func() error { return errors.New("rb") }); err == nil {
+	if err := offerRollback(title("upgrade.rollback"), errors.New("cause"), func() error { return errors.New("rb") }); err == nil {
 		t.Error("rollback failed")
+	}
+}
+
+// TestUpgradeExternalDatabase checks a release with an external database: its backup asked
+// before anything changes, and a rollback that says the database stays as it is ; a question
+// left or answered no, and unattended without --yes, stop the upgrade, as values helm cannot tell.
+func TestUpgradeExternalDatabase(t *testing.T) {
+	ctx := context.Background()
+	f := Flags{Lang: "en", Version: "7.3.0"}
+	s := fakeServer(t)
+	s.external = true
+	for name, c := range map[string]struct {
+		answer tui.Answer
+		ok     bool
+	}{"backed up": {yes, true}, "not backed up": {no, false}, "back": {back, false}, "aborted": {abort, false}} {
+		s.calls = nil
+		saved(state.Kubernetes, "controller", "7.2.0")
+		answering(t, map[string][]tui.Answer{title("upgrade.externalConfirm"): {c.answer}})
+		err := upgrade(ctx, f)
+		if (err == nil) != c.ok || s.called("kubeUpgrade") != c.ok || !c.ok && !errors.Is(err, ui.ErrAborted) {
+			t.Errorf("%s: %v, %v", name, err, s.calls)
+		}
+	}
+	// no by default : a person who only presses Enter has not backed it up
+	s.calls = nil
+	saved(state.Kubernetes, "controller", "7.2.0")
+	answering(t, map[string][]tui.Answer{})
+	if err := upgrade(ctx, f); err == nil || s.called("kubeUpgrade") {
+		t.Errorf("by default: %v, %v", err, s.calls)
+	}
+	// the rollback's question says what happens to the database
+	s.fail["kubeUpgrade"], s.undo = errors.New("broken"), true
+	p := answering(t, map[string][]tui.Answer{title("upgrade.externalConfirm"): {yes}})
+	if err := upgrade(ctx, f); err == nil || !s.called("kubeRollback") || !p.wasAsked(title("upgrade.rollbackExternal")) {
+		t.Errorf("rollback: %v, %v, %v", err, s.calls, p.asked)
+	}
+	s.fail = map[string]error{}
+	// unattended : only --yes says that it is backed up
+	ui.Unattended = true
+	s.calls = nil
+	if err := upgrade(ctx, f); err == nil || !strings.Contains(err.Error(), "--yes") || s.called("kubeUpgrade") {
+		t.Errorf("unattended: %v, %v", err, s.calls)
+	}
+	f.Yes = true
+	if err := upgrade(ctx, f); err != nil || !s.called("kubeUpgrade") {
+		t.Errorf("--yes: %v, %v", err, s.calls)
+	}
+	s.fail["kubeExternalDatabase"], s.calls = errors.New("no helm"), nil
+	saved(state.Kubernetes, "controller", "7.2.0")
+	if err := upgrade(ctx, f); err == nil || s.called("kubeUpgrade") {
+		t.Errorf("values unknown: %v, %v", err, s.calls)
 	}
 }
 

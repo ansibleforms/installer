@@ -257,6 +257,26 @@ func TestUpgradeExternalDatabase(t *testing.T) {
 	}
 }
 
+// TestUpgradeKubeBlocked checks a Kubernetes upgrade stopped before its question, by what the new
+// MySQL needs or a cluster that cannot be asked.
+func TestUpgradeKubeBlocked(t *testing.T) {
+	s := fakeServer(t)
+	saved(state.Kubernetes, "controller", "7.6.0")
+	p := answering(t, map[string][]tui.Answer{})
+	f := Flags{Lang: "en", Version: "7.13.0"}
+	s.blocked = "move the users"
+	if err := upgrade(context.Background(), f); err == nil || err.Error() != "move the users" {
+		t.Errorf("blocked: %v", err)
+	}
+	s.fail["kubePrepare"] = errors.New("no cluster")
+	if err := upgrade(context.Background(), f); err == nil {
+		t.Error("the cluster cannot be asked")
+	}
+	if s.called("kubeUpgrade") || p.wasAsked(title("upgrade.confirm", "from", "7.6.0", "to", "7.13.0")) {
+		t.Errorf("went on: %v, %v", s.calls, p.asked)
+	}
+}
+
 // TestPickUpgrade checks the newer version offered: none, one, several, unattended, the list
 // that cannot be read, and a choice aborted.
 func TestPickUpgrade(t *testing.T) {

@@ -153,6 +153,22 @@ func upgrade(ctx context.Context, f Flags) error {
 			return err
 		}
 	}
+	// on Kubernetes, the chart's MySQL : what a newer one needs stops the upgrade here too, with
+	// what to do
+	var kubePrep *kube.Prep
+	if st.Mode == state.Kubernetes {
+		// a values file given now takes the place of the one before : an installation made
+		// by an installer that did not keep it, or the person's file moved
+		if f.Values != "" {
+			st.ExtraValues = kube.ExtraFile(f.Values)
+		}
+		if kubePrep, err = kubePrepare(ctx, st, to.String()); err != nil {
+			return err
+		}
+		if err := kubePrep.Check(); err != nil {
+			return err
+		}
+	}
 	question, button := i18n.T("upgrade.confirm", "from", from.String(), "to", to.String()), i18n.T("upgrade.goOn")
 	if reapply {
 		question, button = i18n.T("upgrade.reapply", "version", to.String()), i18n.T("upgrade.apply")
@@ -176,7 +192,8 @@ func upgrade(ctx context.Context, f Flags) error {
 	if releases.HasBreaking(skipped) {
 		question, def = i18n.T("upgrade.confirmBreaking"), f.Yes
 	}
-	ui.Explain(strings.Join(append([]string{backupHelp}, prep.Describe(to.String())...), "\n\n"))
+	help := append([]string{backupHelp}, prep.Describe(to.String())...)
+	ui.Explain(strings.Join(append(help, kubePrep.Describe()...), "\n\n"))
 	ok, err := ui.Confirm(question, button, i18n.T("app.cancel"), def)
 	if err != nil || !ok {
 		if err == nil || errors.Is(err, ui.ErrBack) {
@@ -188,11 +205,6 @@ func upgrade(ctx context.Context, f Flags) error {
 
 	switch st.Mode {
 	case state.Kubernetes:
-		// a values file given now takes the place of the one before : an installation made
-		// by an installer that did not keep it, or the person's file moved
-		if f.Values != "" {
-			st.ExtraValues = kube.ExtraFile(f.Values)
-		}
 		undo, err := kubeUpgrade(ctx, st, to.String(), external)
 		if err != nil {
 			if undo == nil {

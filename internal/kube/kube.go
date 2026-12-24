@@ -228,6 +228,10 @@ func helmArgs(st *state.State, version string) []string {
 	if st.ExtraValues != "" {
 		args = append(args, "--values", st.ExtraValues)
 	}
+	// the MySQL a rollback kept, for a chart whose own cannot start on its files (mysql.go)
+	if image := pinnedMySQL(st, version); image != "" {
+		args = append(args, "--set", "containers.mysql.image="+image)
+	}
 	return args
 }
 
@@ -444,18 +448,40 @@ func allowPrivileged(ctx context.Context, namespace string) error {
 func Adopt(ctx context.Context, st *state.State) error {
 	st.ValuesFile = valuesPath(st.Release)
 	ui.Step(i18n.T("kube.adoptValues", "release", st.Release, "file", st.ValuesFile))
-	out, err := system.Output(ctx, "", "helm", "get", "values", st.Release, "--namespace", st.Namespace, "--output", "yaml")
+	out, err := releaseValues(ctx, st)
 	if err != nil {
 		return err
-	}
-	if strings.TrimSpace(out) == "" || strings.TrimSpace(out) == "null" {
-		out = "{}"
 	}
 	head := "# Chart values of the release as the installer found it; the upgrades apply them again.\n"
 	if err := os.MkdirAll(filepath.Dir(st.ValuesFile), 0o700); err != nil {
 		return err
 	}
 	return os.WriteFile(st.ValuesFile, []byte(head+out+"\n"), 0o600)
+}
+
+// releaseValues are the values a release was given (helm get values), without the chart's own.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	st: the installation.
+//
+// Returns:
+//
+//	The values, as YAML.
+//
+// Errors:
+//
+//	When helm cannot tell them.
+func releaseValues(ctx context.Context, st *state.State) (string, error) {
+	out, err := system.Output(ctx, "", "helm", "get", "values", st.Release, "--namespace", st.Namespace, "--output", "yaml")
+	if err != nil {
+		return "", err
+	}
+	if out == "" || out == "null" {
+		out = "{}"
+	}
+	return out, nil
 }
 
 // chartHint explains a chart version that is not there yet: the chart follows each app
@@ -648,11 +674,15 @@ func dataShell(st *state.State) compose.DataShell {
 // Undo is what a failed upgrade needs to go back: the version, the release's revision (0 when
 // helm could not tell it), the dump before it ("" for an external database, a Runner and a
 // builder) and, for an upgrade that crosses 7.11.0, the config.yaml before it (nil : it does not).
+// For an upgrade that moves the chart's MySQL to a newer line (mysql.go), that MySQL's image and
+// the values of before ("" : it does not).
 type Undo struct {
 	Version  string
 	Revision int
 	Dump     string
 	Config   *compose.SavedConfig
+	MySQLTo  string
+	Values   string
 }
 
 // Upgrade moves the release to another chart version (the app's), after a backup of a
@@ -672,15 +702,32 @@ type Undo struct {
 //
 // Errors:
 //
-//	When the dump or helm fails.
+//	When the chart's MySQL is not ready for the new one (Prepare), or the backup or helm fails.
 func Upgrade(ctx context.Context, st *state.State, to string, external bool) (*Undo, error) {
 	undo := &Undo{Version: st.Version}
+	// asked again : a database user put on mysql_native_password since the review stops it here
+	prep, err := Prepare(ctx, st, to)
+	if err != nil {
+		return nil, err
+	}
+	if err := prep.Check(); err != nil {
+		return nil, err
+	}
 	if hasDatabase(st) && !external {
-		var err error
 		if undo.Dump, err = Backup(ctx, st); err != nil {
 			return nil, err
 		}
 		ui.Done(i18n.T("compose.backedUp", "file", undo.Dump))
+		if prep.MySQLTo != "" {
+			values, err := releaseValues(ctx, st)
+			if err != nil {
+				return nil, err
+			}
+			undo.MySQLTo, undo.Values = prep.MySQLTo, strings.TrimSuffix(undo.Dump, ".sql")+".values.yaml"
+			if err := os.WriteFile(undo.Values, []byte(values+"\n"), 0o600); err != nil {
+				return nil, err
+			}
+		}
 	}
 	// config.yaml, which 7.11.0 takes the roles, categories and constants out of ; it is in the
 	// app's volume, also with an external database
@@ -708,7 +755,9 @@ func Upgrade(ctx context.Context, st *state.State, to string, external bool) (*U
 	return undo, st.Save()
 }
 
-// Rollback goes back to the release's revision before the upgrade and loads the dump made then.
+// Rollback goes back to the release's revision before the upgrade, puts back the config.yaml of
+// before 7.11.0 and loads the dump, both made then. Once a newer MySQL started, it stays
+// (rollbackMySQL).
 //
 // Args:
 //
@@ -721,23 +770,32 @@ func Upgrade(ctx context.Context, st *state.State, to string, external bool) (*U
 //	When a step fails.
 func Rollback(ctx context.Context, st *state.State, undo *Undo) error {
 	ui.Step(i18n.T("compose.rollingBack", "version", undo.Version))
-	args := []string{"rollback", st.Release}
-	if undo.Revision != 0 {
-		args = append(args, strconv.Itoa(undo.Revision))
-	}
-	if err := system.Run(ctx, "", "helm", append(args, "--namespace", st.Namespace, "--wait", "--timeout", "15m")...); err != nil {
-		return err
+	dump := undo.Dump
+	if undo.MySQLTo != "" && mysqlStarted(ctx, st, undo.MySQLTo) {
+		// loads the dump itself, before the previous version starts
+		if err := rollbackMySQL(ctx, st, undo); err != nil {
+			return err
+		}
+		dump = ""
+	} else {
+		args := []string{"rollback", st.Release}
+		if undo.Revision != 0 {
+			args = append(args, strconv.Itoa(undo.Revision))
+		}
+		if err := system.Run(ctx, "", "helm", append(args, "--namespace", st.Namespace, "--wait", "--timeout", "15m")...); err != nil {
+			return err
+		}
 	}
 	// in the previous version's pod : the new one's may not run at all, which is why it goes
 	undo.Config.Restore(ctx, dataShell(st))
-	if undo.Dump != "" {
-		ui.Step(i18n.T("compose.restoring", "file", undo.Dump))
-		if err := system.FromFile(ctx, "", undo.Dump, "kubectl", "-n", st.Namespace, "exec", "-i", mysqlDeploy(st), "--", "sh", "-c", restoreScript); err != nil {
+	if dump != "" {
+		ui.Step(i18n.T("compose.restoring", "file", dump))
+		if err := system.FromFile(ctx, "", dump, "kubectl", "-n", st.Namespace, "exec", "-i", mysqlDeploy(st), "--", "sh", "-c", restoreScript); err != nil {
 			return err
 		}
 	}
 	// started again on the data put back
-	if undo.Dump != "" || undo.Config != nil {
+	if dump != "" || undo.Config != nil {
 		_ = system.Run(ctx, "", "kubectl", "-n", st.Namespace, "rollout", "restart", serverDeploy(st))
 	}
 	st.Version = undo.Version

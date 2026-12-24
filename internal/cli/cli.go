@@ -71,6 +71,7 @@ var (
 	kubeStatus               = kube.Status
 	kubeUninstall            = kube.Uninstall
 	kubeExternalDatabase     = kube.ExternalDatabase
+	kubePrepare              = kube.Prepare
 	kubeIngressClasses       = kube.IngressClasses
 	kubeStorageClasses       = kube.StorageClasses
 	systemDetect             = system.Detect

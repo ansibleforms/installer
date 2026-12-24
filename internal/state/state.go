@@ -62,6 +62,9 @@ type State struct {
 	ValuesFile  string `json:"valuesFile,omitempty"`
 	ExtraValues string `json:"extraValues,omitempty"`
 	URL         string `json:"url,omitempty"`
+	// MySQLImage is the chart's MySQL image a rollback kept: its files are of a newer MySQL than
+	// the previous chart's, which cannot start on them. Every chart before 7.7.0 runs it instead.
+	MySQLImage string `json:"mysqlImage,omitempty"`
 }
 
 // ErrNone says nothing was installed by the installer on this server (for this user).

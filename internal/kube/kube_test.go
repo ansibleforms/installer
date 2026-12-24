@@ -275,7 +275,7 @@ func TestBackupUpgradeRollback(t *testing.T) {
 	if err := Rollback(ctx, st, &Undo{Version: "7.2.0"}); err != nil || !b.Called("helm rollback af --namespace forms") {
 		t.Errorf("rollback without a revision nor a dump: %v", err)
 	}
-	b.Add(t, "kubectl", "exit 1")
+	b.Add(t, "kubectl", `case "$*" in *mysqldump*) exit 1 ;; esac`)
 	if undo, err := Upgrade(ctx, st, "7.3.0", false); err == nil || undo != nil {
 		t.Errorf("the dump failed: %+v, %v", undo, err)
 	}
@@ -312,7 +312,7 @@ func TestExternalDatabase(t *testing.T) {
 		t.Errorf("a Runner: %v, %v", got, err)
 	}
 	b.Add(t, "helm", "")
-	b.Add(t, "kubectl", "exit 1")
+	b.Add(t, "kubectl", `case "$*" in *mysqldump*) exit 1 ;; esac`)
 	if undo, err := Upgrade(ctx, st, "7.3.0", true); err != nil || undo.Dump != "" || st.Version != "7.3.0" {
 		t.Errorf("no dump: %+v, %v", undo, err)
 	}

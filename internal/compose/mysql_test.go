@@ -34,7 +34,7 @@ func (f *fakeMySQL) use(t *testing.T) {
 	was := mysqlRun
 	mysqlRun = func(ctx context.Context, st *state.State, sql string) (string, error) {
 		f.ran = append(f.ran, sql)
-		if sql == nativeUsersSQL {
+		if sql == NativeUsersSQL {
 			if f.users == "error" {
 				return "", errors.New("mysql: cannot connect")
 			}
@@ -60,7 +60,7 @@ func (f *fakeMySQL) use(t *testing.T) {
 func (f *fakeMySQL) alters() []string {
 	var out []string
 	for _, sql := range f.ran {
-		if sql != nativeUsersSQL {
+		if sql != NativeUsersSQL {
 			out = append(out, sql)
 		}
 	}
@@ -140,7 +140,7 @@ func TestNativeRemoved(t *testing.T) {
 		{"", "mysql:9.7.4", false},
 	}
 	for _, c := range cases {
-		if got := nativeRemoved(c.from, c.to); got != c.want {
+		if got := NativeRemoved(c.from, c.to); got != c.want {
 			t.Errorf("%s -> %s: %t, want %t", c.from, c.to, got, c.want)
 		}
 	}
@@ -154,7 +154,7 @@ func TestMySQLImage(t *testing.T) {
 	if got := mysqlImage("services:\n  app:\n    image: x:1\n"); got != "" {
 		t.Errorf("no mysqldb: %q", got)
 	}
-	if got := mysqlVersion("docker.io/library/mysql:9.7.4@sha256:abc"); got != "9.7.4" {
+	if got := MySQLVersion("docker.io/library/mysql:9.7.4@sha256:abc"); got != "9.7.4" {
 		t.Errorf("version %q", got)
 	}
 }
@@ -191,7 +191,7 @@ func TestDropNativePassword(t *testing.T) {
 		{"none", "[mysqld]\nport=3306\n", "[mysqld]\nport=3306\n", false},
 	}
 	for _, c := range cases {
-		got, dropped := dropNativePassword(c.in)
+		got, dropped := DropNativePassword(c.in)
 		if got != c.want || dropped != c.dropped {
 			t.Errorf("%s: %q (%t), want %q (%t)", c.name, got, dropped, c.want, c.dropped)
 		}
@@ -236,7 +236,7 @@ func TestDropMyCnfLineAndRestore(t *testing.T) {
 
 // mysql's batch output is read back with its escapes (a tab in a user name)
 func TestParseUsers(t *testing.T) {
-	users, err := parseUsers(read(t, "mysql-native-users.txt"))
+	users, err := ParseUsers(read(t, "mysql-native-users.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,10 +249,10 @@ func TestParseUsers(t *testing.T) {
 			t.Errorf("user %d: %q, want %q", i, users[i], want[i])
 		}
 	}
-	if users, err := parseUsers(""); err != nil || len(users) != 0 {
+	if users, err := ParseUsers(""); err != nil || len(users) != 0 {
 		t.Errorf("no users: %v, %v", users, err)
 	}
-	if _, err := parseUsers("no host here\n"); err == nil {
+	if _, err := ParseUsers("no host here\n"); err == nil {
 		t.Errorf("a line without a host was read")
 	}
 }
@@ -492,7 +492,7 @@ func TestDescribeMySQLMove(t *testing.T) {
 
 // root, the app's user and MySQL's own accounts are made again by the old MySQL: not saved
 func TestOtherUsers(t *testing.T) {
-	all, err := parseUsers(read(t, "mysql-all-users.txt"))
+	all, err := ParseUsers(read(t, "mysql-all-users.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -677,7 +677,7 @@ func TestMySQLExec(t *testing.T) {
 // TestMySQLSmall checks a compose file that is no YAML, an image without a tag, the escapes
 // of mysql's batch output, no error to hide, and the data folder of each volume's shape.
 func TestMySQLSmall(t *testing.T) {
-	if mysqlImage("{not yaml") != "" || mysqlVersion("mysql") != "mysql" {
+	if mysqlImage("{not yaml") != "" || MySQLVersion("mysql") != "mysql" {
 		t.Error("image")
 	}
 	if unescapeBatch(`a\nb\0c`) != "a\nb\x00c" {
@@ -713,7 +713,7 @@ func TestMoveMySQLFails(t *testing.T) {
 		t.Error("users not listed")
 	}
 	runMySQL(t, func(sql string) (string, error) {
-		if sql == nativeUsersSQL {
+		if sql == NativeUsersSQL {
 			return knownUsersOut, nil
 		}
 		return "", errors.New("ERROR at Root!Secret!Of!Mine")

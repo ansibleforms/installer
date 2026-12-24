@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- **An upgrade on Kubernetes goes on with an external database**: the installer says that it cannot
+  back it up and asks whether you did; unattended, `--yes` says so. When nothing was upgraded yet, it no
+  longer offers a rollback ([#70](https://github.com/ansibleforms/installer/issues/70)).
+
 ## 7.13.0
 
 AnsibleForms 7.13.0.

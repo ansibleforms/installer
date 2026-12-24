@@ -64,7 +64,7 @@ func (u MySQLUser) String() string {
 const nativeRemovedMajor = 9
 
 // the query of the users that sign in with mysql_native_password, one per line (user, host)
-const nativeUsersSQL = "SELECT user, host FROM mysql.user WHERE plugin='mysql_native_password' ORDER BY user, host;\n"
+const NativeUsersSQL = "SELECT user, host FROM mysql.user WHERE plugin='mysql_native_password' ORDER BY user, host;\n"
 
 // the SQL session the installer's statements run in, backslashes read as escapes whatever
 // the server's sql_mode says (sqlString escapes with them)
@@ -72,7 +72,7 @@ const sessionSQL = "SET SESSION sql_mode = REPLACE(@@SESSION.sql_mode, 'NO_BACKS
 
 // mysql as root in the database's container, with the root password MySQL itself holds, the
 // statements read from its standard input and the rows written tab-separated without headers
-const mysqlScript = `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --batch --skip-column-names`
+const MySQLScript = `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --batch --skip-column-names`
 
 // myCnfPath is the database's my.cnf in an installation folder, as the docker repository has it.
 const myCnfPath = "data/mysql/my.cnf"
@@ -95,12 +95,12 @@ const myCnfPath = "data/mysql/my.cnf"
 //
 //	When the container or a statement fails.
 var mysqlRun = func(ctx context.Context, st *state.State, sql string) (string, error) {
-	return mysqlExec(ctx, st, mysqlScript, sql)
+	return mysqlExec(ctx, st, MySQLScript, sql)
 }
 
-// mysql as mysqlScript runs it, every statement tried even after one that failed (--force), the
+// mysql as MySQLScript runs it, every statement tried even after one that failed (--force), the
 // errors written with the rows (mysql still ends without an error then: they are read from them)
-const mysqlForceScript = mysqlScript + " --force 2>&1"
+const mysqlForceScript = MySQLScript + " --force 2>&1"
 
 // mysqlReplay runs SQL as root in an installation's database as mysqlRun does, but goes on past
 // a statement that fails: a statement that cannot be made again (a grant on a table only the
@@ -130,7 +130,7 @@ var mysqlReplay = func(ctx context.Context, st *state.State, sql string) (string
 //
 //	ctx: the context, to cancel.
 //	st: the installation.
-//	script: the command line, run by sh in the container (mysqlScript, mysqlForceScript).
+//	script: the command line, run by sh in the container (MySQLScript, mysqlForceScript).
 //	sql: the statements.
 //
 // Returns:
@@ -205,7 +205,7 @@ func mysqlLine(image string) (int, int, bool) {
 	return major, minor, true
 }
 
-// nativeRemoved tells whether an upgrade from one MySQL image to another moves the database to
+// NativeRemoved tells whether an upgrade from one MySQL image to another moves the database to
 // a higher line that no longer has mysql_native_password (8.4.x to 9.7.x): its users and its
 // my.cnf have to be made ready first. A new patch version of the same line (9.7 to 9.7.5,
 // 8.4.11 to 8.4.13), a line that still has the plugin, or an image that names no version is
@@ -219,7 +219,7 @@ func mysqlLine(image string) (int, int, bool) {
 // Returns:
 //
 //	True when the database has to be made ready.
-func nativeRemoved(from, to string) bool {
+func NativeRemoved(from, to string) bool {
 	fMajor, fMinor, fok := mysqlLine(from)
 	tMajor, tMinor, tok := mysqlLine(to)
 	if !fok || !tok || tMajor < nativeRemovedMajor {
@@ -228,7 +228,7 @@ func nativeRemoved(from, to string) bool {
 	return tMajor > fMajor || (tMajor == fMajor && tMinor > fMinor)
 }
 
-// mysqlVersion is the version an image's tag names, for what the upgrade says (8.4.11).
+// MySQLVersion is the version an image's tag names, for what the upgrade says (8.4.11).
 //
 // Args:
 //
@@ -237,7 +237,7 @@ func nativeRemoved(from, to string) bool {
 // Returns:
 //
 //	Its tag.
-func mysqlVersion(image string) string {
+func MySQLVersion(image string) string {
 	image, _, _ = strings.Cut(image, "@")
 	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
 		return image[i+1:]
@@ -298,7 +298,7 @@ func unescapeBatch(s string) string {
 	return b.String()
 }
 
-// parseUsers reads the users of the query nativeUsersSQL, as mysql prints them in batch mode:
+// ParseUsers reads the users of the query NativeUsersSQL, as mysql prints them in batch mode:
 // one line each, the user and the host separated by a tab.
 //
 // Args:
@@ -312,7 +312,7 @@ func unescapeBatch(s string) string {
 // Errors:
 //
 //	When a line is not a user and a host.
-func parseUsers(out string) ([]MySQLUser, error) {
+func ParseUsers(out string) ([]MySQLUser, error) {
 	var users []MySQLUser
 	for _, line := range strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n") {
 		if strings.TrimSpace(line) == "" {
@@ -449,11 +449,11 @@ func hideSecrets(err error, known map[string]string) error {
 //
 //	When the database cannot be asked.
 func nativeUsers(ctx context.Context, st *state.State) ([]MySQLUser, error) {
-	out, err := mysqlRun(ctx, st, nativeUsersSQL)
+	out, err := mysqlRun(ctx, st, NativeUsersSQL)
 	if err != nil {
 		return nil, err
 	}
-	return parseUsers(out)
+	return ParseUsers(out)
 }
 
 // mysqlExecHint is the command that opens mysql as root in the installation's database, for
@@ -484,14 +484,28 @@ func mysqlExecHint(st *state.State) string {
 //
 //	The message.
 func mysqlBlocked(to string, users []MySQLUser, exec string) string {
+	names, commands := MoveUsers(users)
+	return i18n.T("compose.mysqlBlocked", "to", to, "users", names, "exec", "  "+exec, "commands", commands)
+}
+
+// MoveUsers are the statements that move users to caching_sha2_password by hand, for a person to
+// fill in their passwords.
+//
+// Args:
+//
+//	users: the users.
+//
+// Returns:
+//
+//	The users, in one line, and the statements, one a line.
+func MoveUsers(users []MySQLUser) (string, string) {
 	names := make([]string, len(users))
 	commands := make([]string, len(users))
 	for i, u := range users {
 		names[i] = u.String()
 		commands[i] = fmt.Sprintf("  ALTER USER %s IDENTIFIED WITH caching_sha2_password BY '%s';", u, i18n.T("compose.mysqlPasswordHolder"))
 	}
-	return i18n.T("compose.mysqlBlocked", "to", to, "users", strings.Join(names, ", "),
-		"exec", "  "+exec, "commands", strings.Join(commands, "\n"))
+	return strings.Join(names, ", "), strings.Join(commands, "\n")
 }
 
 // prepareMySQL works out whether an upgrade moves the database to a MySQL without
@@ -511,7 +525,7 @@ func mysqlBlocked(to string, users []MySQLUser, exec string) string {
 //	When the database cannot be asked.
 func prepareMySQL(ctx context.Context, st *state.State, p *Prep, current, next, env string) error {
 	from, to := mysqlImage(current), mysqlImage(next)
-	if !nativeRemoved(from, to) {
+	if !NativeRemoved(from, to) {
 		return nil
 	}
 	users, err := nativeUsers(ctx, st)
@@ -519,13 +533,13 @@ func prepareMySQL(ctx context.Context, st *state.State, p *Prep, current, next, 
 		return err
 	}
 	moved, unknown := splitUsers(users, knownPasswords(env))
-	p.MySQLFrom, p.MySQLTo = mysqlVersion(from), mysqlVersion(to)
+	p.MySQLFrom, p.MySQLTo = MySQLVersion(from), MySQLVersion(to)
 	p.MySQLUsers = nil
 	for _, u := range moved {
 		p.MySQLUsers = append(p.MySQLUsers, u.String())
 	}
 	if cnf, err := os.ReadFile(filepath.Join(st.Dir, filepath.FromSlash(myCnfPath))); err == nil {
-		_, p.MySQLCnf = dropNativePassword(string(cnf))
+		_, p.MySQLCnf = DropNativePassword(string(cnf))
 	}
 	if len(unknown) > 0 {
 		p.MySQLBlocked = mysqlBlocked(p.MySQLTo, unknown, mysqlExecHint(st))
@@ -533,7 +547,7 @@ func prepareMySQL(ctx context.Context, st *state.State, p *Prep, current, next, 
 	return nil
 }
 
-// dropNativePassword takes out of a my.cnf the lines that set mysql_native_password (any case,
+// DropNativePassword takes out of a my.cnf the lines that set mysql_native_password (any case,
 // spaces around the =, written with _ or -, with or without a value): a MySQL without the
 // plugin refuses to start on them. Every other line is kept as it is.
 //
@@ -544,7 +558,7 @@ func prepareMySQL(ctx context.Context, st *state.State, p *Prep, current, next, 
 // Returns:
 //
 //	The my.cnf without them, and whether a line was taken out.
-func dropNativePassword(content string) (string, bool) {
+func DropNativePassword(content string) (string, bool) {
 	lines := strings.SplitAfter(content, "\n")
 	kept := lines[:0]
 	dropped := false
@@ -665,7 +679,7 @@ func dropMyCnfLine(st *state.State, undo *Undo) error {
 	if err != nil {
 		return err
 	}
-	next, dropped := dropNativePassword(string(old))
+	next, dropped := DropNativePassword(string(old))
 	if !dropped {
 		return nil
 	}
@@ -820,7 +834,7 @@ func saveUsers(ctx context.Context, st *state.State, dump string) (string, error
 	if err != nil {
 		return "", err
 	}
-	all, err := parseUsers(out)
+	all, err := ParseUsers(out)
 	if err != nil {
 		return "", err
 	}

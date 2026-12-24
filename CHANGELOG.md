@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- **An upgrade on Kubernetes checks what MySQL 9.7 needs**: it stops before anything changes, with what
+  to do, when `mysql.config` or a database user still needs `mysql_native_password`. A rollback to a
+  version before 7.7.0 keeps MySQL 9.7, as MySQL 8.4 cannot start on its files
+  ([#72](https://github.com/ansibleforms/installer/issues/72)).
+
 ## 7.13.0
 
 AnsibleForms 7.13.0.

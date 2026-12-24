@@ -226,6 +226,10 @@ func helmArgs(st *state.State, version string) []string {
 	if st.ExtraValues != "" {
 		args = append(args, "--values", st.ExtraValues)
 	}
+	// the MySQL a rollback kept, for a chart whose own cannot start on its files (mysql.go)
+	if image := pinnedMySQL(st, version); image != "" {
+		args = append(args, "--set", "containers.mysql.image="+image)
+	}
 	return args
 }
 
@@ -442,18 +446,40 @@ func allowPrivileged(ctx context.Context, namespace string) error {
 func Adopt(ctx context.Context, st *state.State) error {
 	st.ValuesFile = valuesPath(st.Release)
 	ui.Step(i18n.T("kube.adoptValues", "release", st.Release, "file", st.ValuesFile))
-	out, err := system.Output(ctx, "", "helm", "get", "values", st.Release, "--namespace", st.Namespace, "--output", "yaml")
+	out, err := releaseValues(ctx, st)
 	if err != nil {
 		return err
-	}
-	if strings.TrimSpace(out) == "" || strings.TrimSpace(out) == "null" {
-		out = "{}"
 	}
 	head := "# Chart values of the release as the installer found it; the upgrades apply them again.\n"
 	if err := os.MkdirAll(filepath.Dir(st.ValuesFile), 0o700); err != nil {
 		return err
 	}
 	return os.WriteFile(st.ValuesFile, []byte(head+out+"\n"), 0o600)
+}
+
+// releaseValues are the values a release was given (helm get values), without the chart's own.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	st: the installation.
+//
+// Returns:
+//
+//	The values, as YAML.
+//
+// Errors:
+//
+//	When helm cannot tell them.
+func releaseValues(ctx context.Context, st *state.State) (string, error) {
+	out, err := system.Output(ctx, "", "helm", "get", "values", st.Release, "--namespace", st.Namespace, "--output", "yaml")
+	if err != nil {
+		return "", err
+	}
+	if out == "" || out == "null" {
+		out = "{}"
+	}
+	return out, nil
 }
 
 // chartHint explains a chart version that is not there yet: the chart follows each app
@@ -521,6 +547,16 @@ func Backup(ctx context.Context, st *state.State) (string, error) {
 	return dump, nil
 }
 
+// Undo is what a failed upgrade needs to go back: the version, the dump ("" : a Runner or a
+// builder, which have none) and, for an upgrade that moves the chart's MySQL to a newer line
+// (mysql.go), that MySQL's image and the values of before ("" : it does not).
+type Undo struct {
+	Version string
+	Dump    string
+	MySQLTo string
+	Values  string
+}
+
 // Upgrade moves the release to another chart version (the app's), after a backup of a
 // controller's database (a Runner and a builder have none: their controller holds the data),
 // with the installer's values and the person's own values file again.
@@ -533,55 +569,78 @@ func Backup(ctx context.Context, st *state.State) (string, error) {
 //
 // Returns:
 //
-//	The dump made before, for Rollback ("" when none could be made and the person went on).
+//	What Rollback needs, nil when it failed before the release changed.
 //
 // Errors:
 //
-//	When helm fails.
-func Upgrade(ctx context.Context, st *state.State, to string) (string, error) {
-	dump := ""
+//	When the chart's MySQL is not ready for the new one (Prepare), or the backup or helm fails.
+func Upgrade(ctx context.Context, st *state.State, to string) (*Undo, error) {
+	undo := &Undo{Version: st.Version}
+	// asked again : a database user put on mysql_native_password since the review stops it here
+	prep, err := Prepare(ctx, st, to)
+	if err != nil {
+		return nil, err
+	}
+	if err := prep.Check(); err != nil {
+		return nil, err
+	}
 	if st.Role != "runner" && st.Role != "builder" {
-		var err error
-		if dump, err = Backup(ctx, st); err != nil {
-			return "", err
+		if undo.Dump, err = Backup(ctx, st); err != nil {
+			return nil, err
 		}
-		ui.Done(i18n.T("compose.backedUp", "file", dump))
+		ui.Done(i18n.T("compose.backedUp", "file", undo.Dump))
+		if prep.MySQLTo != "" {
+			values, err := releaseValues(ctx, st)
+			if err != nil {
+				return nil, err
+			}
+			undo.MySQLTo, undo.Values = prep.MySQLTo, strings.TrimSuffix(undo.Dump, ".sql")+".values.yaml"
+			if err := os.WriteFile(undo.Values, []byte(values+"\n"), 0o600); err != nil {
+				return nil, err
+			}
+		}
 	}
 	ui.Step(i18n.T("kube.upgrading", "release", st.Release, "version", to))
 	if err := system.Run(ctx, "", "helm", helmArgs(st, to)...); err != nil {
-		return dump, chartHint(err, to)
+		return undo, chartHint(err, to)
 	}
 	st.Version = to
 	st.UpdatedAt = time.Now().UTC()
-	return dump, st.Save()
+	return undo, st.Save()
 }
 
 // Rollback goes back to the release's previous revision and loads the dump made before the
-// upgrade.
+// upgrade. Once a newer MySQL started, it stays (rollbackMySQL).
 //
 // Args:
 //
 //	ctx: the context, to cancel.
 //	st: the installation.
-//	previous: the version before.
-//	dump: the dump made before the upgrade.
+//	undo: what Upgrade kept.
 //
 // Errors:
 //
 //	When a step fails.
-func Rollback(ctx context.Context, st *state.State, previous, dump string) error {
-	ui.Step(i18n.T("compose.rollingBack", "version", previous))
+func Rollback(ctx context.Context, st *state.State, undo *Undo) error {
+	ui.Step(i18n.T("compose.rollingBack", "version", undo.Version))
+	if undo.MySQLTo != "" && mysqlStarted(ctx, st, undo.MySQLTo) {
+		if err := rollbackMySQL(ctx, st, undo); err != nil {
+			return err
+		}
+		st.Version = undo.Version
+		return st.Save()
+	}
 	if err := system.Run(ctx, "", "helm", "rollback", st.Release, "--namespace", st.Namespace, "--wait", "--timeout", "15m"); err != nil {
 		return err
 	}
-	if dump != "" {
-		ui.Step(i18n.T("compose.restoring", "file", dump))
-		if err := system.FromFile(ctx, "", dump, "kubectl", "-n", st.Namespace, "exec", "-i", mysqlDeploy(st), "--", "sh", "-c", restoreScript); err != nil {
+	if undo.Dump != "" {
+		ui.Step(i18n.T("compose.restoring", "file", undo.Dump))
+		if err := system.FromFile(ctx, "", undo.Dump, "kubectl", "-n", st.Namespace, "exec", "-i", mysqlDeploy(st), "--", "sh", "-c", restoreScript); err != nil {
 			return err
 		}
 		_ = system.Run(ctx, "", "kubectl", "-n", st.Namespace, "rollout", "restart", "deploy/"+st.Release+"-server")
 	}
-	st.Version = previous
+	st.Version = undo.Version
 	return st.Save()
 }
 

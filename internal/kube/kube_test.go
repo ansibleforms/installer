@@ -227,30 +227,30 @@ func TestBackupUpgradeRollback(t *testing.T) {
 	ctx := context.Background()
 	b.Add(t, "kubectl", `case "$*" in *mysqldump*) echo "-- dump" ;; esac`)
 	st := &state.State{Release: "af", Namespace: "forms", Version: "7.2.0"}
-	dump, err := Upgrade(ctx, st, "7.3.0")
-	if err != nil || st.Version != "7.3.0" || !strings.HasPrefix(filepath.Base(dump), "af-7.2.0-") {
-		t.Fatalf("upgrade %s, %v", dump, err)
+	undo, err := Upgrade(ctx, st, "7.3.0")
+	if err != nil || st.Version != "7.3.0" || !strings.HasPrefix(filepath.Base(undo.Dump), "af-7.2.0-") || undo.MySQLTo != "" {
+		t.Fatalf("upgrade %+v, %v", undo, err)
 	}
-	if err := Rollback(ctx, st, "7.2.0", dump); err != nil || st.Version != "7.2.0" || !b.Called("kubectl -n forms rollout restart deploy/af-server") {
+	if err := Rollback(ctx, st, undo); err != nil || st.Version != "7.2.0" || !b.Called("kubectl -n forms rollout restart deploy/af-server") {
 		t.Errorf("rollback %v", err)
 	}
-	if err := Rollback(ctx, st, "7.2.0", ""); err != nil {
+	if err := Rollback(ctx, st, &Undo{Version: "7.2.0"}); err != nil {
 		t.Errorf("rollback without a dump: %v", err)
 	}
 	b.Add(t, "kubectl", `case "$*" in *"exec -i"*) exit 1 ;; esac`)
-	if err := Rollback(ctx, st, "7.2.0", dump); err == nil {
+	if err := Rollback(ctx, st, undo); err == nil {
 		t.Error("the restore failed")
 	}
 	b.Add(t, "helm", "exit 1")
-	if err := Rollback(ctx, st, "7.2.0", dump); err == nil {
+	if err := Rollback(ctx, st, undo); err == nil {
 		t.Error("helm rollback failed")
 	}
 	if _, err := Upgrade(ctx, st, "7.3.0"); err == nil {
 		t.Error("helm upgrade failed")
 	}
-	b.Add(t, "kubectl", "exit 1")
-	if _, err := Upgrade(ctx, st, "7.3.0"); err == nil {
-		t.Error("the dump failed")
+	b.Add(t, "kubectl", `case "$*" in *mysqldump*) exit 1 ;; esac`)
+	if undo, err := Upgrade(ctx, st, "7.3.0"); err == nil || undo != nil {
+		t.Errorf("the dump failed: %+v, %v", undo, err)
 	}
 	file := filepath.Join(t.TempDir(), "file")
 	_ = os.WriteFile(file, nil, 0o600)
@@ -318,8 +318,8 @@ func TestInstallUpgradeAgents(t *testing.T) {
 	b.Add(t, "kubectl", "exit 1")
 	for _, role := range []string{"runner", "builder"} {
 		st.Role, st.Version = role, "7.8.0"
-		if dump, err := Upgrade(ctx, st, "7.9.0"); err != nil || dump != "" || st.Version != "7.9.0" {
-			t.Errorf("%s: %q, %v", role, dump, err)
+		if undo, err := Upgrade(ctx, st, "7.9.0"); err != nil || undo.Dump != "" || st.Version != "7.9.0" {
+			t.Errorf("%s: %+v, %v", role, undo, err)
 		}
 	}
 }

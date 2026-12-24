@@ -189,10 +189,9 @@ func TestUpgradeRollbacks(t *testing.T) {
 			t.Errorf("%s: %v, %v", c.mode, err, s.calls)
 		}
 		s.undo = false
-		if c.mode != state.Kubernetes {
-			if err := upgrade(ctx, Flags{Lang: "en", Version: "7.3.0"}); err == nil {
-				t.Errorf("%s: nothing to roll back", c.mode)
-			}
+		s.calls = nil
+		if err := upgrade(ctx, Flags{Lang: "en", Version: "7.3.0"}); err == nil || s.called(c.rb) {
+			t.Errorf("%s: nothing to roll back: %v, %v", c.mode, err, s.calls)
 		}
 	}
 	s := fakeServer(t)
@@ -203,6 +202,26 @@ func TestUpgradeRollbacks(t *testing.T) {
 	answering(t, map[string][]tui.Answer{})
 	if err := offerRollback(ctx, Flags{}, errors.New("cause"), func() error { return errors.New("rb") }); err == nil {
 		t.Error("rollback failed")
+	}
+}
+
+// TestUpgradeKubeBlocked checks a Kubernetes upgrade stopped before its question, by what the new
+// MySQL needs or a cluster that cannot be asked.
+func TestUpgradeKubeBlocked(t *testing.T) {
+	s := fakeServer(t)
+	saved(state.Kubernetes, "controller", "7.6.0")
+	p := answering(t, map[string][]tui.Answer{})
+	f := Flags{Lang: "en", Version: "7.13.0"}
+	s.blocked = "move the users"
+	if err := upgrade(context.Background(), f); err == nil || err.Error() != "move the users" {
+		t.Errorf("blocked: %v", err)
+	}
+	s.fail["kubePrepare"] = errors.New("no cluster")
+	if err := upgrade(context.Background(), f); err == nil {
+		t.Error("the cluster cannot be asked")
+	}
+	if s.called("kubeUpgrade") || p.wasAsked(title("upgrade.confirm", "from", "7.6.0", "to", "7.13.0")) {
+		t.Errorf("went on: %v, %v", s.calls, p.asked)
 	}
 }
 

@@ -83,12 +83,36 @@ jobs:
           fi
           echo "Built the installer of AnsibleForms $version"
 
+  # BuildKit's archives have no checksum files: their SHA-256 are in builder.go. A new version
+  # (Dependabot moves internal/native/buildkit/Dockerfile) passes only with its own.
+  buildkit:
+    name: BuildKit's checksums
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The checksums are the release's
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's#^FROM moby/buildkit:##p' internal/native/buildkit/Dockerfile)"
+          for arch in amd64 arm64; do
+            sum="$(gh api "repos/moby/buildkit/releases/tags/$version" \
+              --jq ".assets[] | select(.name == \"buildkit-$version.linux-$arch.tar.gz\") | .digest")"
+            sum="${sum#sha256:}"
+            [ "${#sum}" = 64 ] || { echo "::error::no SHA-256 for BuildKit $version on $arch"; exit 1; }
+            grep -qF "\"$arch\": \"$sum\"" internal/native/builder.go || {
+              echo "::error::buildkitSums in internal/native/builder.go needs \"$arch\": \"$sum\" for BuildKit $version."; bad=1; }
+          done
+          exit "${bad:-0}"
+
   # The one check the ruleset requires, so a job added later is covered without
   # changing the ruleset. This passes only when every job did.
   passed:
     name: CI passed
     if: always()
-    needs: [test]
+    needs: [test, buildkit]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed

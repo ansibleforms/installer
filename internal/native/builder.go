@@ -21,6 +21,7 @@ package native
 import (
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -41,16 +42,16 @@ import (
 // (ansibleforms-rte-builder_linux_<arch>) and their SHA256SUMS.
 const BuilderRepo = "ansibleforms/builder"
 
+//go:embed buildkit/Dockerfile
+var buildkitDockerfile string
+
 // BuildkitVersion is the BuildKit release a native Builder runs, from moby/buildkit's GitHub
-// releases. Dependabot does not see a version in Go code: it is bumped by hand, with the
-// SHA-256 of both archives in buildkitSums, and best together with the moby/buildkit image the
-// builder's own Dockerfile pins. The sums are GitHub's digests of the release's assets:
-//
-//	gh api repos/moby/buildkit/releases/tags/<version> \
-//	  --jq '.assets[] | select(.name | test("linux-(amd|arm)64.tar.gz$")) | "\(.digest) \(.name)"'
+// releases: the tag in buildkit/Dockerfile, where Dependabot proposes new ones. A new version
+// needs the SHA-256 of both archives in buildkitSums, which CI checks and prints. Best together
+// with the moby/buildkit image the builder's own Dockerfile pins.
 //
 // An upgrade moves an installation's BuildKit to the one this installer pins.
-const BuildkitVersion = "v0.35.1"
+var BuildkitVersion = strings.TrimSpace(buildkitDockerfile[strings.LastIndex(buildkitDockerfile, ":")+1:])
 
 // buildkitSums are the SHA-256 of BuildKit's archive for each architecture, at BuildkitVersion
 // (moby/buildkit publishes no checksum files: these are pinned here, the archive checked

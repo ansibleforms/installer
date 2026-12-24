@@ -500,9 +500,10 @@ func RollbackMigration(ctx context.Context, st *state.State, undo *MigrationUndo
 
 // ─── connected ────────────────────────────────────────────────────────────────
 
-// What a socket-mode RTE's log says of its connection (rte/socket/rte-socket.js), checked in
-// order: refused first (the app said why), then waiting for an approval (the app did not know
-// its runner by that name), then connected.
+// What a socket-mode RTE's log says of its connection, checked in order: refused first (the app
+// said why), then waiting for an approval (the app did not know its runner by that name), then
+// connected. The app is "the app" in the log of 7.3 to 7.7, and "the controller" from 7.8.0, in
+// the RTE in Node.js and in the Go Runner alike.
 const (
 	connRefused   = "refused"
 	connPending   = "pending"
@@ -531,13 +532,15 @@ func Connection(log string) (string, string) {
 		}
 		return ""
 	}
-	if l := find("the app refused"); l != "" {
+	if l := find("the app refused", "the controller refused"); l != "" {
 		return connRefused, l
 	}
 	if l := find("waiting for an admin to approve", "asked to join as inbound runner"); l != "" {
 		return connPending, l
 	}
-	if l := find("connected to the app"); l != "" {
+	// after its name ("Runner 'dc2': connected to ..."): "not connected to the controller" is
+	// said of a job's files
+	if l := find(": connected to the app", ": connected to the controller"); l != "" {
 		return connConnected, l
 	}
 	return "", ""

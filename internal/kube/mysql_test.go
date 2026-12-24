@@ -79,7 +79,7 @@ func TestPrepareMySQL(t *testing.T) {
 			t.Errorf("%q is not said: %s", want, p.Blocked)
 		}
 	}
-	if undo, err := Upgrade(ctx, st, "7.13.0"); err == nil || undo != nil || changed(b) || st.Version != "7.6.0" {
+	if undo, err := Upgrade(ctx, st, "7.13.0", false); err == nil || undo != nil || changed(b) || st.Version != "7.6.0" {
 		t.Errorf("blocked: %+v, %v, %q", undo, err, b.Calls())
 	}
 }
@@ -130,7 +130,7 @@ func TestPrepareMySQLFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b, st := release76(t, "{}")
 			setup(t, st)
-			if undo, err := Upgrade(context.Background(), st, "7.13.0"); err == nil || undo != nil || changed(b) {
+			if undo, err := Upgrade(context.Background(), st, "7.13.0", false); err == nil || undo != nil || changed(b) {
 				t.Errorf("%+v, %v, %q", undo, err, b.Calls())
 			}
 		})
@@ -145,7 +145,7 @@ func TestRollbackMySQL(t *testing.T) {
 	b, st := release76(t, "{}")
 	t.Setenv("VALUES", "ingress: {hostname: forms.example.com}")
 	t.Setenv("FAIL", "helm upgrade")
-	undo, err := Upgrade(ctx, st, "7.13.0")
+	undo, err := Upgrade(ctx, st, "7.13.0", false)
 	if err == nil || undo == nil || undo.MySQLTo != "mysql:9.7" {
 		t.Fatalf("%+v, %v", undo, err)
 	}
@@ -230,7 +230,7 @@ func TestRollbackMySQLFails(t *testing.T) {
 	}
 	b, st := release76(t, "{}")
 	t.Setenv("FAIL", "helm get values")
-	if undo, err := Upgrade(ctx, st, "7.13.0"); err == nil || undo != nil || b.Called("helm upgrade") {
+	if undo, err := Upgrade(ctx, st, "7.13.0", false); err == nil || undo != nil || b.Called("helm upgrade") {
 		t.Errorf("values unknown: %+v, %v", undo, err)
 	}
 	b, st = release76(t, "{}")
@@ -239,7 +239,7 @@ func TestRollbackMySQLFails(t *testing.T) {
 "get values"*) /bin/chmod 0500 "$XDG_CONFIG_HOME/ansibleforms/backups" ;;
 esac`)
 	t.Cleanup(func() { _ = os.Chmod(filepath.Join(filepath.Dir(state.Path()), "backups"), 0o700) })
-	if undo, err := Upgrade(ctx, st, "7.13.0"); err == nil || undo != nil || b.Called("helm upgrade") {
+	if undo, err := Upgrade(ctx, st, "7.13.0", false); err == nil || undo != nil || b.Called("helm upgrade") {
 		t.Errorf("values not saved: %+v, %v", undo, err)
 	}
 }

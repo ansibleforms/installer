@@ -131,6 +131,8 @@ type server struct {
 	trusted bool
 	// undo is what a failed upgrade hands back (nil : nothing to roll back).
 	undo bool
+	// external is a Kubernetes release with a database of the person's own.
+	external bool
 	// blocked is what stops an upgrade on Kubernetes before anything changes ("" : nothing).
 	blocked string
 	// db is the database-mode Runner FindDatabaseRunner finds.
@@ -227,7 +229,7 @@ func fakeServer(t *testing.T) *server {
 		st.Version = to
 		return &native.Undo{}, st.Save()
 	}
-	kubeUpgrade = func(_ context.Context, st *state.State, to string) (*kube.Undo, error) {
+	kubeUpgrade = func(_ context.Context, st *state.State, to string, _ bool) (*kube.Undo, error) {
 		if err := s.did("kubeUpgrade"); err != nil {
 			if s.undo {
 				return &kube.Undo{}, err
@@ -239,6 +241,9 @@ func fakeServer(t *testing.T) *server {
 	}
 	kubePrepare = func(context.Context, *state.State, string) (*kube.Prep, error) {
 		return &kube.Prep{Blocked: s.blocked}, s.did("kubePrepare")
+	}
+	kubeExternalDatabase = func(context.Context, *state.State) (bool, error) {
+		return s.external, s.did("kubeExternalDatabase")
 	}
 	composeRollback = func(context.Context, *state.State, *compose.Undo) error { return s.did("composeRollback") }
 	nativeRollback = func(context.Context, *state.State, *native.Undo) error { return s.did("nativeRollback") }
@@ -304,13 +309,13 @@ func fakeServer(t *testing.T) *server {
 func snapshot() func() {
 	a1, a2, a3, a4, a5, a6, a7, a8, a9, a10 := composeInstall, composeUpgrade, composeRollback, composeBackup, composeStatus, composeUninstall, composePrepare, composeMigrateRunner, composeRollbackMigration, composeOutboundIP
 	b1, b2, b3, b4, b5, b6, b7 := nativeInstall, nativeUpgrade, nativeRollback, nativeBackup, nativeStatus, nativeUninstall, nativeSupported
-	c1, c2, c3, c4, c5, c6, c7, c8, c9, c10 := kubeInstall, kubeAdopt, kubeUpgrade, kubeRollback, kubeBackup, kubeStatus, kubeUninstall, kubeIngressClasses, kubeStorageClasses, kubePrepare
+	c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11 := kubeInstall, kubeAdopt, kubeUpgrade, kubeRollback, kubeBackup, kubeStatus, kubeUninstall, kubeIngressClasses, kubeStorageClasses, kubeExternalDatabase, kubePrepare
 	d1, d2, d3, d4 := systemDetect, systemInstallDocker, systemInstallPodman, systemIsRoot
 	e1, e2, e3, e4, e5, e6 := detectFind, detectFindDatabaseRunner, releasesListAppVersions, releasesFetchChangelog, healthAppVersion, healthAppVersionInsecure
 	return func() {
 		composeInstall, composeUpgrade, composeRollback, composeBackup, composeStatus, composeUninstall, composePrepare, composeMigrateRunner, composeRollbackMigration, composeOutboundIP = a1, a2, a3, a4, a5, a6, a7, a8, a9, a10
 		nativeInstall, nativeUpgrade, nativeRollback, nativeBackup, nativeStatus, nativeUninstall, nativeSupported = b1, b2, b3, b4, b5, b6, b7
-		kubeInstall, kubeAdopt, kubeUpgrade, kubeRollback, kubeBackup, kubeStatus, kubeUninstall, kubeIngressClasses, kubeStorageClasses, kubePrepare = c1, c2, c3, c4, c5, c6, c7, c8, c9, c10
+		kubeInstall, kubeAdopt, kubeUpgrade, kubeRollback, kubeBackup, kubeStatus, kubeUninstall, kubeIngressClasses, kubeStorageClasses, kubeExternalDatabase, kubePrepare = c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11
 		systemDetect, systemInstallDocker, systemInstallPodman, systemIsRoot = d1, d2, d3, d4
 		detectFind, detectFindDatabaseRunner, releasesListAppVersions, releasesFetchChangelog, healthAppVersion, healthAppVersionInsecure = e1, e2, e3, e4, e5, e6
 	}

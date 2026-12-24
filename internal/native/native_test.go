@@ -747,6 +747,32 @@ func TestUpgradeController(t *testing.T) {
 	}
 }
 
+// TestRollbackConfig checks an upgrade that crosses 7.11.0: config.yaml saved before the new
+// version's files are added, and put back by the rollback, the folders made since moved aside.
+func TestRollbackConfig(t *testing.T) {
+	s, st := installed(t, compose.RoleController)
+	s.bin.Add(t, "sh", `PATH=/bin:/usr/bin exec /bin/sh "$@"`)
+	l := layout{dir: s.dir, name: "af"}
+	config := filepath.Join(l.data(), "config.yaml")
+	_ = os.WriteFile(config, []byte("roles: [admin]\n"), 0o644)
+	ctx := context.Background()
+	saved, err := saveConfig(ctx, l, "7.10.0", "7.13.0")
+	if err != nil || saved.File == "" || filepath.Dir(saved.File) != l.backups() {
+		t.Fatalf("saved %+v, %v", saved, err)
+	}
+	_ = os.WriteFile(config, []byte("{}\n"), 0o644)
+	_ = os.MkdirAll(filepath.Join(l.data(), "roles"), 0o755)
+	if err := Rollback(ctx, st, &Undo{Version: "7.3.0", Config: saved}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(config); string(got) != "roles: [admin]\n" {
+		t.Errorf("config.yaml %q", got)
+	}
+	if left, _ := filepath.Glob(filepath.Join(l.data(), "roles*")); len(left) != 1 || !strings.Contains(left[0], "roles.7.13.0.") {
+		t.Errorf("folders %v", left)
+	}
+}
+
 // TestUpgradeRunner checks a Runner moved without a backup, waited for on its port, and rolled
 // back without a database.
 func TestUpgradeRunner(t *testing.T) {
@@ -818,6 +844,10 @@ func TestUpgradeFails(t *testing.T) {
 			_ = os.WriteFile(layout{dir: s.dir}.backups(), nil, 0o644)
 			return "7.4.0"
 		},
+		"app settings": func(t *testing.T, s *fakeServer, st *state.State) string {
+			_ = os.Remove(layout{dir: s.dir}.env("app"))
+			return "7.4.0"
+		},
 		"settings copy": func(t *testing.T, s *fakeServer, st *state.State) string {
 			_ = os.Remove(layout{dir: s.dir}.env("rte"))
 			return "7.4.0"
@@ -832,6 +862,13 @@ func TestUpgradeFails(t *testing.T) {
 			}
 		})
 	}
+	t.Run("backup alone", func(t *testing.T) {
+		s, st := installed(t, compose.RoleController)
+		_ = os.WriteFile(layout{dir: s.dir}.backups(), nil, 0o644)
+		if _, err := Backup(context.Background(), st); err == nil {
+			t.Error("backups under a file")
+		}
+	})
 	t.Run("runner port", func(t *testing.T) {
 		_, st := installed(t, compose.RoleRunner)
 		st.Port = 1

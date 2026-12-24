@@ -4,6 +4,15 @@
 
 ### Fixed
 
+- **Moving a Runner of 7.2 sees that the new one is connected**: it waited 4 minutes and offered to go
+  back, or did not say why the runner was refused, when the new one is 7.8.0 or newer
+  ([#69](https://github.com/ansibleforms/installer/issues/69)).
+- **An upgrade on Kubernetes goes on with an external database**: the installer says that it cannot
+  back it up and asks whether you did; unattended, `--yes` says so. When nothing was upgraded yet, it no
+  longer offers a rollback ([#70](https://github.com/ansibleforms/installer/issues/70)).
+- **A rollback to a version before 7.11.0 brings back its roles, categories and constants**: the
+  upgrade saves `config.yaml` first, and the rollback puts it back and moves the new folders aside
+  ([#71](https://github.com/ansibleforms/installer/issues/71)).
 - **An upgrade on Kubernetes checks what MySQL 9.7 needs**: it stops before anything changes, with what
   to do, when `mysql.config` or a database user still needs `mysql_native_password`. A rollback to a
   version before 7.7.0 keeps MySQL 9.7, as MySQL 8.4 cannot start on its files

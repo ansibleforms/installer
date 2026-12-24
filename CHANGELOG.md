@@ -17,6 +17,9 @@
   to do, when `mysql.config` or a database user still needs `mysql_native_password`. A rollback to a
   version before 7.7.0 keeps MySQL 9.7, as MySQL 8.4 cannot start on its files
   ([#72](https://github.com/ansibleforms/installer/issues/72)).
+- **An upgrade no longer replaces your roles and categories with the demo ones**: if it did, and
+  `data/config.yaml` still has its `roles:`, rename `data/roles` to `data/roles.demo` and restart the app,
+  and the same for `categories:` ([#77](https://github.com/ansibleforms/installer/issues/77)).
 
 ## 7.13.0
 

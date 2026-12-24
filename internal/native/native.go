@@ -629,13 +629,17 @@ var runnerData = []string{"data/ansible", "data/ssh", "data/git"}
 //	l: the installation.
 //	version: the AnsibleForms version, whose files are taken.
 //	role: controller (all of data/) or runner (runnerData).
-//	keep: files that exist are left as they are (an upgrade).
+//	keep: files that exist are left as they are, and only those of compose.UpgradeAdds are
+//	      added (an upgrade).
 //
 // Errors:
 //
 //	When the files cannot be fetched or written.
 func writeData(ctx context.Context, l layout, version, role string, keep bool) error {
 	only := func(rel string) bool {
+		if keep && !compose.UpgradeAdds(rel) {
+			return false
+		}
 		if rel == "data" || strings.HasPrefix(rel, "data/mysql") {
 			return rel == "data"
 		}
@@ -1214,7 +1218,7 @@ func Upgrade(ctx context.Context, st *state.State, to string) (*Undo, error) {
 	if err := prepareRelease(ctx, l, to); err != nil {
 		return nil, err
 	}
-	// before the new version's data files, which bring the folders of 7.11.0 too
+	// config.yaml, which 7.11.0 takes the roles, categories and constants out of
 	if st.Role != compose.RoleRunner {
 		var err error
 		if undo.Config, err = saveConfig(ctx, l, st.Version, to); err != nil {

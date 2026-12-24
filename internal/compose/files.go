@@ -162,6 +162,30 @@ func Fetch(ctx context.Context, version, dir string, only func(string) bool, kee
 	return ref, written, nil
 }
 
+// configFolders are the data folders of the roles, categories and constants, since 7.11.0.
+var configFolders = []string{"data/roles", "data/categories", "data/constants"}
+
+// UpgradeAdds tells whether an upgrade adds a file of the docker repository's data folder when
+// the installation has none. The demo roles, categories and constants are for a new install only:
+// AnsibleForms leaves the ones of config.yaml where they are when their folder has a file, and
+// the demo ones would be used instead.
+//
+// Args:
+//
+//	rel: the file's or folder's path in the repository.
+//
+// Returns:
+//
+//	True for a data file an upgrade adds.
+func UpgradeAdds(rel string) bool {
+	for _, d := range configFolders {
+		if rel == d || strings.HasPrefix(rel, d+"/") {
+			return false
+		}
+	}
+	return rel == "data" || strings.HasPrefix(rel, "data/")
+}
+
 // Source is a local copy of the docker repository to take the files from instead of GitHub
 // (--source) ; empty : downloaded.
 var Source string

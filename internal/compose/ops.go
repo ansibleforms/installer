@@ -283,11 +283,11 @@ func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo
 		}
 		ui.Step(i18n.T("compose.fetching"))
 		// the new compose file, and the data files the new version brings (a new playbook);
-		// the files the installation has are kept as they are
+		// the files the installation has are kept as they are, and no demo roles are added
 		if _, _, err := Fetch(ctx, to, st.Dir, func(rel string) bool { return rel == "docker-compose.yml" }, false); err != nil {
 			return undo, err
 		}
-		if _, added, err := Fetch(ctx, to, st.Dir, func(rel string) bool { return strings.HasPrefix(rel, "data/") || rel == "data" }, true); err != nil {
+		if _, added, err := Fetch(ctx, to, st.Dir, UpgradeAdds, true); err != nil {
 			return undo, err
 		} else if len(added) > 0 {
 			ui.Muted(i18n.T("compose.addedFiles", "files", strings.Join(added, ", ")))

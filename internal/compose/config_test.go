@@ -25,8 +25,8 @@ func moveConfig(t *testing.T, data string) {
 }
 
 // TestUpgradeRollbackConfig checks an upgrade that crosses 7.11.0 on Compose: config.yaml saved
-// with the backup and put back by the rollback, the folders the upgrade made moved aside, those
-// the new version's files brought too ; and a file that cannot be saved stopping the upgrade.
+// with the backup and put back by the rollback, the folders made since moved aside, the demo
+// roles of the new version's files not added ; and a file that cannot be saved stopping the upgrade.
 func TestUpgradeRollbackConfig(t *testing.T) {
 	h := newHost(t)
 	st := installedOn(t, h, RoleController)
@@ -40,6 +40,9 @@ func TestUpgradeRollbackConfig(t *testing.T) {
 	undo, err := Upgrade(context.Background(), st, "7.13.0", nil)
 	if err == nil || undo == nil || undo.Config == nil || undo.Config.File != strings.TrimSuffix(undo.Dump, ".sql")+".config.yaml" {
 		t.Fatalf("undo %+v, %v", undo, err)
+	}
+	if _, err := os.Stat(filepath.Join(data, "roles")); err == nil {
+		t.Error("the demo roles added")
 	}
 	moveConfig(t, data)
 	if err := Rollback(context.Background(), st, undo); err != nil {

@@ -396,8 +396,10 @@ func TestMigrateRunnerFails(t *testing.T) {
 			m.Mode, m.Host, m.Port = "inbound", "10.0.0.5", listenPort(t)
 			t.Setenv("FAIL", "docker stop")
 		},
-		"up":      func(t *testing.T, st *state.State, m *Migration) { t.Setenv("FAIL", " up -d") },
-		"refused": func(t *testing.T, st *state.State, m *Migration) { t.Setenv("LOGS", "Runner 'rte72': the controller refused this runner (4403)") },
+		"up": func(t *testing.T, st *state.State, m *Migration) { t.Setenv("FAIL", " up -d") },
+		"refused": func(t *testing.T, st *state.State, m *Migration) {
+			t.Setenv("LOGS", "Runner 'rte72': the controller refused this runner (4403)")
+		},
 		"state": func(t *testing.T, st *state.State, m *Migration) {
 			t.Setenv("LOGS", "notice: Runner 'rte72': connected to the controller (node af-1)")
 			t.Setenv("XDG_CONFIG_HOME", filepath.Join(st.Dir, ".env"))

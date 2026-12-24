@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Moving a Runner of 7.2 sees that the new one is connected**: it waited 4 minutes and offered to go
+  back, or did not say why the runner was refused, when the new one is 7.8.0 or newer
+  ([#69](https://github.com/ansibleforms/installer/issues/69)).
+
 ## 7.13.0
 
 AnsibleForms 7.13.0.

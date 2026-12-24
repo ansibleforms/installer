@@ -57,8 +57,8 @@ var BuildkitVersion = strings.TrimSpace(buildkitDockerfile[strings.LastIndex(bui
 // (moby/buildkit publishes no checksum files: these are pinned here, the archive checked
 // against them) ; the tests pin their own.
 var buildkitSums = map[string]string{
-	"amd64": "b248c2b91698aafef11818fe8b681dc5e341581f7d5676709ff45ca1f29b0408",
-	"arm64": "46c7d1799250bd8b31266ed718715ab9d3464bad0455d5bfbe48e2eeb92ca965",
+	"amd64": "4c4f173e211d644cc02b04f6af5701d570888edcc28509e2b2835fa1cff49b67",
+	"arm64": "57def7822b3159b49843bcce41adde80f5622d0f28352acd5779a082b6ab9eb1",
 }
 
 // buildkitUnit is the systemd service of BuildKit: one per server, as its socket is.

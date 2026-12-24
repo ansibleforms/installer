@@ -718,13 +718,15 @@ func installed(t *testing.T, role string) (*fakeServer, *state.State) {
 }
 
 // TestUpgradeController checks an upgrade: the new release next to the old one, the files the
-// new version adds, a backup, the services moved to it, the old releases pruned, the state
+// new version adds (never its demo roles), a backup, the services moved to it, the old releases pruned, the state
 // saved ; then a rollback to the version before with its database restored.
 func TestUpgradeController(t *testing.T) {
 	s, st := installed(t, compose.RoleController)
 	l := layout{dir: s.dir, name: "af"}
 	_ = os.MkdirAll(l.release("7.1.0"), 0o755)
 	_ = os.WriteFile(filepath.Join(s.repo, "data", "new.txt"), []byte("new"), 0o644)
+	_ = os.MkdirAll(filepath.Join(s.repo, "data", "roles"), 0o755)
+	_ = os.WriteFile(filepath.Join(s.repo, "data", "roles", "roles.yaml"), []byte("demo"), 0o644)
 	t.Setenv("ANSWERS", "7.4.0")
 	undo, err := Upgrade(context.Background(), st, "7.4.0")
 	if err != nil {
@@ -739,11 +741,21 @@ func TestUpgradeController(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(l.data(), "new.txt")); err != nil {
 		t.Error("the new file not added")
 	}
+	if _, err := os.Stat(filepath.Join(l.data(), "roles")); err == nil {
+		t.Error("the demo roles added")
+	}
 	if err := Rollback(context.Background(), st, undo); err != nil || st.Version != "7.3.0" || currentVersion(l) != "7.3.0" {
 		t.Errorf("rollback %v, %+v", err, st)
 	}
 	if !s.bin.Called("mariadb -uroot") {
 		t.Error("the database not restored")
+	}
+	// a new install has them
+	if err := writeData(context.Background(), l, "7.4.0", compose.RoleController, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(l.data(), "roles", "roles.yaml")); err != nil {
+		t.Error("a new install has no demo roles")
 	}
 }
 

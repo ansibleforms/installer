@@ -134,6 +134,36 @@ func TestUpgradeRollbackController(t *testing.T) {
 	}
 }
 
+// TestUpgradeNoDemoRoles checks the demo roles, categories and constants written by a new
+// install, and never added by an upgrade: not once removed, nor when an older version had none.
+func TestUpgradeNoDemoRoles(t *testing.T) {
+	h := newHost(t)
+	put(t, h.repo, map[string]string{
+		"data/roles/roles.yaml": "x", "data/categories/categories.yaml": "x", "data/constants/constants.yaml": "x",
+	})
+	st := installedOn(t, h, RoleController)
+	data := filepath.Join(h.dir, "data")
+	for _, d := range []string{"roles", "categories", "constants"} {
+		if _, err := os.Stat(filepath.Join(data, d, d+".yaml")); err != nil {
+			t.Errorf("a new install has no %s", d)
+		}
+		_ = os.RemoveAll(filepath.Join(data, d))
+	}
+	put(t, h.repo, map[string]string{"data/ansible/roles/new.txt": "x"})
+	t.Setenv("ANSWERS", "7.4.0")
+	if _, err := Upgrade(context.Background(), st, "7.4.0", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"roles", "categories", "constants"} {
+		if _, err := os.Stat(filepath.Join(data, d)); err == nil {
+			t.Errorf("the demo %s added", d)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(data, "ansible", "roles", "new.txt")); err != nil {
+		t.Error("another new file not added")
+	}
+}
+
 // TestUpgradeRollbackRunner checks a Runner moved to the new image and waited for, and moved
 // back.
 func TestUpgradeRollbackRunner(t *testing.T) {

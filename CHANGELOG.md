@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 7.13.0
+
+AnsibleForms 7.13.0.
+
+### Changed
+
+- **Defaults to AnsibleForms 7.13.0**: `install` and `upgrade` go to it unless `--version` says
+  otherwise. See the [7.13.0 release notes](https://github.com/ansibleforms/ansibleforms/releases/tag/7.13.0).
+
 ## 7.12.0
 
 AnsibleForms 7.12.0.

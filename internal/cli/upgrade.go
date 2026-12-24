@@ -178,9 +178,12 @@ func upgrade(ctx context.Context, f Flags) error {
 		if f.Values != "" {
 			st.ExtraValues = kube.ExtraFile(f.Values)
 		}
-		dump, err := kubeUpgrade(ctx, st, to.String())
+		undo, err := kubeUpgrade(ctx, st, to.String())
 		if err != nil {
-			return offerRollback(ctx, f, err, func() error { return kubeRollback(ctx, st, from.String(), dump) })
+			if undo == nil {
+				return err
+			}
+			return offerRollback(ctx, f, err, func() error { return kubeRollback(ctx, st, undo) })
 		}
 	case state.Native:
 		undo, err := nativeUpgrade(ctx, st, to.String())

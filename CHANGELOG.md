@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- **A rollback to a version before 7.11.0 brings back its roles, categories and constants**: the
+  upgrade saves `config.yaml` first, and the rollback puts it back and moves the new folders aside
+  ([#71](https://github.com/ansibleforms/installer/issues/71)).
+
 ## 7.13.0
 
 AnsibleForms 7.13.0.

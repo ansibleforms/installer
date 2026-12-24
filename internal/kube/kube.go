@@ -15,6 +15,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/ansibleforms/installer/internal/compose"
 	"github.com/ansibleforms/installer/internal/i18n"
 	"github.com/ansibleforms/installer/internal/state"
 	"github.com/ansibleforms/installer/internal/system"
@@ -521,6 +522,45 @@ func Backup(ctx context.Context, st *state.State) (string, error) {
 	return dump, nil
 }
 
+// serverDeploy is the chart's app Deployment of a release.
+//
+// Args:
+//
+//	st: the installation.
+//
+// Returns:
+//
+//	Its name, as kubectl names it.
+func serverDeploy(st *state.State) string {
+	return "deploy/" + st.Release + "-server"
+}
+
+// dataShell runs a script in the app's data folder, in its pod: its volume is reached nowhere
+// else.
+//
+// Args:
+//
+//	st: the installation.
+//
+// Returns:
+//
+//	The shell.
+func dataShell(st *state.State) compose.DataShell {
+	return func(script string, args ...string) (string, string, []string) {
+		return "", "kubectl", append([]string{"-n", st.Namespace, "exec", "-i", serverDeploy(st), "-c", "server", "--",
+			"sh", "-c", "cd /app/dist/persistent || exit 1\n" + script, "sh"}, args...)
+	}
+}
+
+// Undo is what a failed upgrade needs to go back: the version, the dump ("" : a Runner or a
+// builder, which have none) and, for an upgrade that crosses 7.11.0, the config.yaml before it
+// (nil : it does not).
+type Undo struct {
+	Version string
+	Dump    string
+	Config  *compose.SavedConfig
+}
+
 // Upgrade moves the release to another chart version (the app's), after a backup of a
 // controller's database (a Runner and a builder have none: their controller holds the data),
 // with the installer's values and the person's own values file again.
@@ -533,55 +573,63 @@ func Backup(ctx context.Context, st *state.State) (string, error) {
 //
 // Returns:
 //
-//	The dump made before, for Rollback ("" when none could be made and the person went on).
+//	What Rollback needs, nil when it failed before the release changed.
 //
 // Errors:
 //
-//	When helm fails.
-func Upgrade(ctx context.Context, st *state.State, to string) (string, error) {
-	dump := ""
+//	When the backup or helm fails.
+func Upgrade(ctx context.Context, st *state.State, to string) (*Undo, error) {
+	undo := &Undo{Version: st.Version}
 	if st.Role != "runner" && st.Role != "builder" {
 		var err error
-		if dump, err = Backup(ctx, st); err != nil {
-			return "", err
+		if undo.Dump, err = Backup(ctx, st); err != nil {
+			return nil, err
 		}
-		ui.Done(i18n.T("compose.backedUp", "file", dump))
+		ui.Done(i18n.T("compose.backedUp", "file", undo.Dump))
+		// config.yaml, which 7.11.0 takes the roles, categories and constants out of
+		if undo.Config, err = compose.SaveConfig(ctx, dataShell(st), st.Version, to, "", strings.TrimSuffix(undo.Dump, ".sql")+".config.yaml"); err != nil {
+			return nil, err
+		}
 	}
 	ui.Step(i18n.T("kube.upgrading", "release", st.Release, "version", to))
 	if err := system.Run(ctx, "", "helm", helmArgs(st, to)...); err != nil {
-		return dump, chartHint(err, to)
+		return undo, chartHint(err, to)
 	}
 	st.Version = to
 	st.UpdatedAt = time.Now().UTC()
-	return dump, st.Save()
+	return undo, st.Save()
 }
 
-// Rollback goes back to the release's previous revision and loads the dump made before the
-// upgrade.
+// Rollback goes back to the release's previous revision, puts back the config.yaml of before
+// 7.11.0 and loads the dump, both made before the upgrade.
 //
 // Args:
 //
 //	ctx: the context, to cancel.
 //	st: the installation.
-//	previous: the version before.
-//	dump: the dump made before the upgrade.
+//	undo: what Upgrade kept.
 //
 // Errors:
 //
 //	When a step fails.
-func Rollback(ctx context.Context, st *state.State, previous, dump string) error {
-	ui.Step(i18n.T("compose.rollingBack", "version", previous))
+func Rollback(ctx context.Context, st *state.State, undo *Undo) error {
+	ui.Step(i18n.T("compose.rollingBack", "version", undo.Version))
 	if err := system.Run(ctx, "", "helm", "rollback", st.Release, "--namespace", st.Namespace, "--wait", "--timeout", "15m"); err != nil {
 		return err
 	}
-	if dump != "" {
-		ui.Step(i18n.T("compose.restoring", "file", dump))
-		if err := system.FromFile(ctx, "", dump, "kubectl", "-n", st.Namespace, "exec", "-i", mysqlDeploy(st), "--", "sh", "-c", restoreScript); err != nil {
+	// in the previous version's pod : the new one's may not run at all, which is why it goes
+	undo.Config.Restore(ctx, dataShell(st))
+	if undo.Dump != "" {
+		ui.Step(i18n.T("compose.restoring", "file", undo.Dump))
+		if err := system.FromFile(ctx, "", undo.Dump, "kubectl", "-n", st.Namespace, "exec", "-i", mysqlDeploy(st), "--", "sh", "-c", restoreScript); err != nil {
 			return err
 		}
-		_ = system.Run(ctx, "", "kubectl", "-n", st.Namespace, "rollout", "restart", "deploy/"+st.Release+"-server")
 	}
-	st.Version = previous
+	// started again on the data put back
+	if undo.Dump != "" || undo.Config != nil {
+		_ = system.Run(ctx, "", "kubectl", "-n", st.Namespace, "rollout", "restart", serverDeploy(st))
+	}
+	st.Version = undo.Version
 	return st.Save()
 }
 

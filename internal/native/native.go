@@ -1132,10 +1132,60 @@ func Backup(ctx context.Context, st *state.State) (string, error) {
 
 // ─── upgrade ──────────────────────────────────────────────────────────────────
 
-// Undo is what a failed upgrade needs to go back: the version and the dump before it.
+// Undo is what a failed upgrade needs to go back: the version, the dump and, for an upgrade
+// that crosses 7.11.0, the config.yaml before it (nil : it does not).
 type Undo struct {
 	Version string
 	Dump    string
+	Config  *compose.SavedConfig
+}
+
+// dataShell runs a script in the data folder, as root as the installer is.
+//
+// Args:
+//
+//	l: the installation.
+//
+// Returns:
+//
+//	The shell.
+func dataShell(l layout) compose.DataShell {
+	return func(script string, args ...string) (string, string, []string) {
+		return l.data(), "sh", append([]string{"-c", script, "sh"}, args...)
+	}
+}
+
+// saveConfig saves a controller's config file before an upgrade that crosses 7.11.0, which moves
+// the roles, the categories and the constants out of it.
+//
+// Args:
+//
+//	ctx: the context, to cancel.
+//	l: the installation.
+//	from: the version installed.
+//	to: the version upgraded to.
+//
+// Returns:
+//
+//	What a rollback needs, nil when the upgrade does not cross 7.11.0.
+//
+// Errors:
+//
+//	When the app's settings cannot be read, or the file cannot be saved.
+func saveConfig(ctx context.Context, l layout, from, to string) (*compose.SavedConfig, error) {
+	env, err := readEnvFile(l.env("app"))
+	if err != nil {
+		return nil, err
+	}
+	path := env["CONFIG_PATH"]
+	if path == "" {
+		path = "config.yaml"
+	}
+	if err := os.MkdirAll(l.backups(), 0o700); err != nil {
+		return nil, err
+	}
+	dest := filepath.Join(l.backups(), fmt.Sprintf("config.yaml.%s.%s", from, time.Now().Format("20060102-150405")))
+	return compose.SaveConfig(ctx, dataShell(l), from, to, path, dest)
 }
 
 // Upgrade moves an installation to another version: the new release is put in place while
@@ -1163,6 +1213,13 @@ func Upgrade(ctx context.Context, st *state.State, to string) (*Undo, error) {
 	undo := &Undo{Version: st.Version}
 	if err := prepareRelease(ctx, l, to); err != nil {
 		return nil, err
+	}
+	// before the new version's data files, which bring the folders of 7.11.0 too
+	if st.Role != compose.RoleRunner {
+		var err error
+		if undo.Config, err = saveConfig(ctx, l, st.Version, to); err != nil {
+			return nil, err
+		}
 	}
 	ui.Step(i18n.T("native.data"))
 	if err := writeData(ctx, l, to, st.Role, true); err != nil {
@@ -1209,8 +1266,9 @@ func Upgrade(ctx context.Context, st *state.State, to string) (*Undo, error) {
 	return undo, st.Save()
 }
 
-// Rollback goes back to the version before a failed upgrade: its release, and for a
-// controller its database as the backup holds it (a new version may have changed the schema).
+// Rollback goes back to the version before a failed upgrade: its release, and for a controller
+// its config.yaml as it was before 7.11.0 and its database as the backup holds it (a new version
+// may have changed the schema).
 //
 // Args:
 //
@@ -1228,6 +1286,7 @@ func Rollback(ctx context.Context, st *state.State, undo *Undo) error {
 	if err := switchTo(l, undo.Version); err != nil {
 		return err
 	}
+	undo.Config.Restore(ctx, dataShell(l))
 	if st.Role != compose.RoleRunner && undo.Dump != "" {
 		ui.Step(i18n.T("compose.restoring", "file", undo.Dump))
 		if err := system.FromFile(ctx, "", undo.Dump, mariadb("client"), "-uroot"); err != nil {

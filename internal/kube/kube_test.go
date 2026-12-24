@@ -227,36 +227,83 @@ func TestBackupUpgradeRollback(t *testing.T) {
 	ctx := context.Background()
 	b.Add(t, "kubectl", `case "$*" in *mysqldump*) echo "-- dump" ;; esac`)
 	st := &state.State{Release: "af", Namespace: "forms", Version: "7.2.0"}
-	dump, err := Upgrade(ctx, st, "7.3.0")
-	if err != nil || st.Version != "7.3.0" || !strings.HasPrefix(filepath.Base(dump), "af-7.2.0-") {
-		t.Fatalf("upgrade %s, %v", dump, err)
+	undo, err := Upgrade(ctx, st, "7.3.0")
+	if err != nil || st.Version != "7.3.0" || !strings.HasPrefix(filepath.Base(undo.Dump), "af-7.2.0-") || undo.Config != nil {
+		t.Fatalf("upgrade %+v, %v", undo, err)
 	}
-	if err := Rollback(ctx, st, "7.2.0", dump); err != nil || st.Version != "7.2.0" || !b.Called("kubectl -n forms rollout restart deploy/af-server") {
+	if err := Rollback(ctx, st, undo); err != nil || st.Version != "7.2.0" || !b.Called("kubectl -n forms rollout restart deploy/af-server") {
 		t.Errorf("rollback %v", err)
 	}
-	if err := Rollback(ctx, st, "7.2.0", ""); err != nil {
+	if err := Rollback(ctx, st, &Undo{Version: "7.2.0"}); err != nil {
 		t.Errorf("rollback without a dump: %v", err)
 	}
 	b.Add(t, "kubectl", `case "$*" in *"exec -i"*) exit 1 ;; esac`)
-	if err := Rollback(ctx, st, "7.2.0", dump); err == nil {
+	if err := Rollback(ctx, st, undo); err == nil {
 		t.Error("the restore failed")
 	}
 	b.Add(t, "helm", "exit 1")
-	if err := Rollback(ctx, st, "7.2.0", dump); err == nil {
+	if err := Rollback(ctx, st, undo); err == nil {
 		t.Error("helm rollback failed")
 	}
 	if _, err := Upgrade(ctx, st, "7.3.0"); err == nil {
 		t.Error("helm upgrade failed")
 	}
 	b.Add(t, "kubectl", "exit 1")
-	if _, err := Upgrade(ctx, st, "7.3.0"); err == nil {
-		t.Error("the dump failed")
+	if undo, err := Upgrade(ctx, st, "7.3.0"); err == nil || undo != nil {
+		t.Errorf("the dump failed: %+v, %v", undo, err)
 	}
 	file := filepath.Join(t.TempDir(), "file")
 	_ = os.WriteFile(file, nil, 0o600)
 	t.Setenv("XDG_CONFIG_HOME", file)
 	if _, err := Backup(ctx, st); err == nil {
 		t.Error("backups under a file")
+	}
+}
+
+// TestUpgradeRollbackConfig checks an upgrade that crosses 7.11.0: config.yaml read from the
+// app's pod before helm upgrades, and written back after the rollback, in the previous version's
+// pod, the folders made since moved aside and the app started again ; one that cannot be saved
+// stops the upgrade before the release changes.
+func TestUpgradeRollbackConfig(t *testing.T) {
+	b := cluster(t)
+	ctx := context.Background()
+	data := t.TempDir()
+	t.Setenv("DATA", data)
+	config := filepath.Join(data, "config.yaml")
+	_ = os.WriteFile(config, []byte("roles:\n  - name: admin\n"), 0o644)
+	// the pod's sh, on a folder of the test's own in place of the app's
+	b.Add(t, "kubectl", `case "$*" in
+*mysqldump*) echo "-- dump" ;;
+*"-c server -- sh -c"*)
+  while [ "$1" != "--" ]; do shift; done; shift 3
+  script="cd $DATA${1#cd /app/dist/persistent}"; shift
+  PATH=/bin:/usr/bin exec /bin/sh -c "$script" "$@" ;;
+esac`)
+	st := &state.State{Release: "af", Namespace: "forms", Version: "7.10.0"}
+	undo, err := Upgrade(ctx, st, "7.13.0")
+	if err != nil || undo.Config == nil || len(undo.Config.Made) != 3 || !strings.HasSuffix(undo.Config.File, ".config.yaml") {
+		t.Fatalf("upgrade %+v, %v", undo, err)
+	}
+	// what 7.11.0 does on its first start
+	_ = os.WriteFile(config, []byte("{}\n"), 0o644)
+	_ = os.MkdirAll(filepath.Join(data, "roles"), 0o755)
+	if err := Rollback(ctx, st, undo); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(config); string(got) != "roles:\n  - name: admin\n" {
+		t.Errorf("config.yaml %q", got)
+	}
+	if left, _ := filepath.Glob(filepath.Join(data, "roles*")); len(left) != 1 || !strings.Contains(left[0], "roles.7.13.0.") {
+		t.Errorf("folders %v", left)
+	}
+	calls := strings.Join(b.Calls(), "\n")
+	if i, j := strings.Index(calls, "helm rollback"), strings.LastIndex(calls, "-c server"); i < 0 || j < i || !strings.HasPrefix(b.Calls()[len(b.Calls())-1], "kubectl -n forms rollout restart deploy/af-server") {
+		t.Errorf("calls %s", calls)
+	}
+	b.Add(t, "helm", "exit 1")
+	b.Add(t, "kubectl", `case "$*" in *"-c server"*) exit 1 ;; esac`)
+	if undo, err := Upgrade(ctx, st, "7.13.0"); err == nil || undo != nil {
+		t.Errorf("not saved: %+v, %v", undo, err)
 	}
 }
 
@@ -318,8 +365,8 @@ func TestInstallUpgradeAgents(t *testing.T) {
 	b.Add(t, "kubectl", "exit 1")
 	for _, role := range []string{"runner", "builder"} {
 		st.Role, st.Version = role, "7.8.0"
-		if dump, err := Upgrade(ctx, st, "7.9.0"); err != nil || dump != "" || st.Version != "7.9.0" {
-			t.Errorf("%s: %q, %v", role, dump, err)
+		if undo, err := Upgrade(ctx, st, "7.9.0"); err != nil || undo.Dump != "" || undo.Config != nil || st.Version != "7.9.0" {
+			t.Errorf("%s: %+v, %v", role, undo, err)
 		}
 	}
 }

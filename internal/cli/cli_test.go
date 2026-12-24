@@ -225,16 +225,19 @@ func fakeServer(t *testing.T) *server {
 		st.Version = to
 		return &native.Undo{}, st.Save()
 	}
-	kubeUpgrade = func(_ context.Context, st *state.State, to string) (string, error) {
+	kubeUpgrade = func(_ context.Context, st *state.State, to string) (*kube.Undo, error) {
 		if err := s.did("kubeUpgrade"); err != nil {
-			return "d.sql", err
+			if s.undo {
+				return &kube.Undo{}, err
+			}
+			return nil, err
 		}
 		st.Version = to
-		return "d.sql", st.Save()
+		return &kube.Undo{}, st.Save()
 	}
 	composeRollback = func(context.Context, *state.State, *compose.Undo) error { return s.did("composeRollback") }
 	nativeRollback = func(context.Context, *state.State, *native.Undo) error { return s.did("nativeRollback") }
-	kubeRollback = func(context.Context, *state.State, string, string) error { return s.did("kubeRollback") }
+	kubeRollback = func(context.Context, *state.State, *kube.Undo) error { return s.did("kubeRollback") }
 	composeBackup = func(context.Context, *state.State) (string, error) { return "/b/d.sql", s.did("composeBackup") }
 	nativeBackup = func(context.Context, *state.State) (string, error) { return "/b/d.sql", s.did("nativeBackup") }
 	kubeBackup = func(context.Context, *state.State) (string, error) { return "/b/d.sql", s.did("kubeBackup") }

@@ -189,10 +189,9 @@ func TestUpgradeRollbacks(t *testing.T) {
 			t.Errorf("%s: %v, %v", c.mode, err, s.calls)
 		}
 		s.undo = false
-		if c.mode != state.Kubernetes {
-			if err := upgrade(ctx, Flags{Lang: "en", Version: "7.3.0"}); err == nil {
-				t.Errorf("%s: nothing to roll back", c.mode)
-			}
+		s.calls = nil
+		if err := upgrade(ctx, Flags{Lang: "en", Version: "7.3.0"}); err == nil || s.called(c.rb) {
+			t.Errorf("%s: nothing to roll back: %v, %v", c.mode, err, s.calls)
 		}
 	}
 	s := fakeServer(t)

@@ -10,6 +10,9 @@
 - **An upgrade on Kubernetes goes on with an external database**: the installer says that it cannot
   back it up and asks whether you did; unattended, `--yes` says so. When nothing was upgraded yet, it no
   longer offers a rollback ([#70](https://github.com/ansibleforms/installer/issues/70)).
+- **A rollback to a version before 7.11.0 brings back its roles, categories and constants**: the
+  upgrade saves `config.yaml` first, and the rollback puts it back and moves the new folders aside
+  ([#71](https://github.com/ansibleforms/installer/issues/71)).
 
 ## 7.13.0
 

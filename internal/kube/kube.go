@@ -16,6 +16,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/ansibleforms/installer/internal/compose"
 	"github.com/ansibleforms/installer/internal/i18n"
 	"github.com/ansibleforms/installer/internal/state"
 	"github.com/ansibleforms/installer/internal/system"
@@ -495,6 +496,28 @@ const (
 	restoreScript = `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot`
 )
 
+// backupPath names a file of a release's backups, next to the state, and makes their folder.
+//
+// Args:
+//
+//	st: the installation.
+//	ext: the file's extension (sql).
+//
+// Returns:
+//
+//	The file's path (<release>-<version>-<time>.<ext>).
+//
+// Errors:
+//
+//	When the folder cannot be made.
+func backupPath(st *state.State, ext string) (string, error) {
+	dir := filepath.Join(filepath.Dir(state.Path()), "backups")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, fmt.Sprintf("%s-%s-%s.%s", st.Release, st.Version, time.Now().Format("20060102-150405"), ext)), nil
+}
+
 // Backup dumps the database of the chart's MySQL into a file on this machine.
 //
 // Args:
@@ -510,11 +533,10 @@ const (
 //
 //	When the dump fails (an external database is backed up by its own means).
 func Backup(ctx context.Context, st *state.State) (string, error) {
-	dir := filepath.Join(filepath.Dir(state.Path()), "backups")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	dump, err := backupPath(st, "sql")
+	if err != nil {
 		return "", err
 	}
-	dump := filepath.Join(dir, fmt.Sprintf("%s-%s-%s.sql", st.Release, st.Version, time.Now().Format("20060102-150405")))
 	ui.Step(i18n.T("compose.dumping"))
 	if err := system.ToFile(ctx, "", dump, "kubectl", "-n", st.Namespace, "exec", mysqlDeploy(st), "--", "sh", "-c", dumpScript); err != nil {
 		return "", errors.New(i18n.T("kube.backupFailed", "error", err))
@@ -593,13 +615,44 @@ func revision(ctx context.Context, st *state.State) int {
 	return r.Version
 }
 
+// serverDeploy is the chart's app Deployment of a release.
+//
+// Args:
+//
+//	st: the installation.
+//
+// Returns:
+//
+//	Its name, as kubectl names it.
+func serverDeploy(st *state.State) string {
+	return "deploy/" + st.Release + "-server"
+}
+
+// dataShell runs a script in the app's data folder, in its pod: its volume is reached nowhere
+// else.
+//
+// Args:
+//
+//	st: the installation.
+//
+// Returns:
+//
+//	The shell.
+func dataShell(st *state.State) compose.DataShell {
+	return func(script string, args ...string) (string, string, []string) {
+		return "", "kubectl", append([]string{"-n", st.Namespace, "exec", "-i", serverDeploy(st), "-c", "server", "--",
+			"sh", "-c", "cd /app/dist/persistent || exit 1\n" + script, "sh"}, args...)
+	}
+}
+
 // Undo is what a failed upgrade needs to go back: the version, the release's revision (0 when
-// helm could not tell it) and the dump before it ("" for an external database, a Runner and a
-// builder).
+// helm could not tell it), the dump before it ("" for an external database, a Runner and a
+// builder) and, for an upgrade that crosses 7.11.0, the config.yaml before it (nil : it does not).
 type Undo struct {
 	Version  string
 	Revision int
 	Dump     string
+	Config   *compose.SavedConfig
 }
 
 // Upgrade moves the release to another chart version (the app's), after a backup of a
@@ -628,6 +681,17 @@ func Upgrade(ctx context.Context, st *state.State, to string, external bool) (*U
 			return nil, err
 		}
 		ui.Done(i18n.T("compose.backedUp", "file", undo.Dump))
+	}
+	// config.yaml, which 7.11.0 takes the roles, categories and constants out of ; it is in the
+	// app's volume, also with an external database
+	if hasDatabase(st) {
+		dest, err := backupPath(st, "config.yaml")
+		if err != nil {
+			return nil, err
+		}
+		if undo.Config, err = compose.SaveConfig(ctx, dataShell(st), st.Version, to, "", dest); err != nil {
+			return nil, err
+		}
 	}
 	undo.Revision = revision(ctx, st)
 	ui.Step(i18n.T("kube.upgrading", "release", st.Release, "version", to))
@@ -664,12 +728,17 @@ func Rollback(ctx context.Context, st *state.State, undo *Undo) error {
 	if err := system.Run(ctx, "", "helm", append(args, "--namespace", st.Namespace, "--wait", "--timeout", "15m")...); err != nil {
 		return err
 	}
+	// in the previous version's pod : the new one's may not run at all, which is why it goes
+	undo.Config.Restore(ctx, dataShell(st))
 	if undo.Dump != "" {
 		ui.Step(i18n.T("compose.restoring", "file", undo.Dump))
 		if err := system.FromFile(ctx, "", undo.Dump, "kubectl", "-n", st.Namespace, "exec", "-i", mysqlDeploy(st), "--", "sh", "-c", restoreScript); err != nil {
 			return err
 		}
-		_ = system.Run(ctx, "", "kubectl", "-n", st.Namespace, "rollout", "restart", "deploy/"+st.Release+"-server")
+	}
+	// started again on the data put back
+	if undo.Dump != "" || undo.Config != nil {
+		_ = system.Run(ctx, "", "kubectl", "-n", st.Namespace, "rollout", "restart", serverDeploy(st))
 	}
 	st.Version = undo.Version
 	return st.Save()

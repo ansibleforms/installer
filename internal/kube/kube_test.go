@@ -318,6 +318,63 @@ func TestExternalDatabase(t *testing.T) {
 	}
 }
 
+// TestUpgradeRollbackConfig checks an upgrade that crosses 7.11.0: config.yaml read from the
+// app's pod before helm upgrades, and written back after the rollback, in the previous version's
+// pod, the folders made since moved aside and the app started again ; one that cannot be saved
+// stops the upgrade before the release changes.
+func TestUpgradeRollbackConfig(t *testing.T) {
+	b := cluster(t)
+	ctx := context.Background()
+	data := t.TempDir()
+	t.Setenv("DATA", data)
+	config := filepath.Join(data, "config.yaml")
+	_ = os.WriteFile(config, []byte("roles:\n  - name: admin\n"), 0o644)
+	// the pod's sh, on a folder of the test's own in place of the app's
+	b.Add(t, "kubectl", `case "$*" in
+*mysqldump*) echo "-- dump" ;;
+*"-c server -- sh -c"*)
+  while [ "$1" != "--" ]; do shift; done; shift 3
+  script="cd $DATA${1#cd /app/dist/persistent}"; shift
+  PATH=/bin:/usr/bin exec /bin/sh -c "$script" "$@" ;;
+esac`)
+	st := &state.State{Release: "af", Namespace: "forms", Version: "7.10.0"}
+	undo, err := Upgrade(ctx, st, "7.13.0", false)
+	if err != nil || undo.Config == nil || len(undo.Config.Made) != 3 || !strings.HasSuffix(undo.Config.File, ".config.yaml") {
+		t.Fatalf("upgrade %+v, %v", undo, err)
+	}
+	// what 7.11.0 does on its first start
+	_ = os.WriteFile(config, []byte("{}\n"), 0o644)
+	_ = os.MkdirAll(filepath.Join(data, "roles"), 0o755)
+	if err := Rollback(ctx, st, undo); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(config); string(got) != "roles:\n  - name: admin\n" {
+		t.Errorf("config.yaml %q", got)
+	}
+	if left, _ := filepath.Glob(filepath.Join(data, "roles*")); len(left) != 1 || !strings.Contains(left[0], "roles.7.13.0.") {
+		t.Errorf("folders %v", left)
+	}
+	calls := strings.Join(b.Calls(), "\n")
+	if i, j := strings.Index(calls, "helm rollback"), strings.LastIndex(calls, "-c server"); i < 0 || j < i || !strings.HasPrefix(b.Calls()[len(b.Calls())-1], "kubectl -n forms rollout restart deploy/af-server") {
+		t.Errorf("calls %s", calls)
+	}
+	// an external database : no dump, config.yaml saved all the same
+	if undo, err := Upgrade(ctx, &state.State{Release: "af", Namespace: "forms", Version: "7.10.0"}, "7.13.0", true); err != nil || undo.Dump != "" || undo.Config == nil || undo.Config.File == "" {
+		t.Errorf("external: %+v, %v", undo, err)
+	}
+	b.Add(t, "helm", "exit 1")
+	b.Add(t, "kubectl", `case "$*" in *"-c server"*) exit 1 ;; esac`)
+	if undo, err := Upgrade(ctx, st, "7.13.0", false); err == nil || undo != nil {
+		t.Errorf("not saved: %+v, %v", undo, err)
+	}
+	file := filepath.Join(t.TempDir(), "file")
+	_ = os.WriteFile(file, nil, 0o600)
+	t.Setenv("XDG_CONFIG_HOME", file)
+	if undo, err := Upgrade(ctx, st, "7.13.0", true); err == nil || undo != nil {
+		t.Errorf("no folder for it: %+v, %v", undo, err)
+	}
+}
+
 // TestStatusUninstall checks the status shown, the release removed with or without its
 // namespace, and each failure.
 func TestStatusUninstall(t *testing.T) {

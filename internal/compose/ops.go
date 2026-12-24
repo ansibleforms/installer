@@ -174,6 +174,9 @@ type Undo struct {
 	Env     string
 	Seed    string
 	MyCnf   string
+	// Config is config.yaml as it was before an upgrade that crosses 7.11.0 (nil : it does not),
+	// which moves the roles, the categories and the constants out of it (config.go).
+	Config *SavedConfig
 	// Users is the file of the database users besides root and the app's user, saved next to
 	// the dump before a move to a newer MySQL line ("" : none), made again by a rollback that
 	// starts the old MySQL on a new data folder.
@@ -256,6 +259,13 @@ func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo
 		}
 		undo.Dump = dump
 		ui.Done(i18n.T("compose.backedUp", "file", dump))
+		// config.yaml, which 7.11.0 takes the roles, categories and constants out of, before the
+		// new version's data files are added (the backup just copied the .env: it can be read)
+		envFile, _ := os.ReadFile(filepath.Join(st.Dir, ".env"))
+		if undo.Config, err = SaveConfig(ctx, dataShell(system.Runtime(st.Runtime), filepath.Join(st.Dir, "data")), st.Version, to,
+			configPath(string(envFile)), strings.TrimSuffix(dump, ".sql")+".config.yaml"); err != nil {
+			return nil, err
+		}
 		// a move to a newer MySQL line: the users the old MySQL would not make again on a new
 		// data folder saved for a rollback, before anything changes (mysql.go)
 		if prep.MySQLTo != "" {
@@ -336,11 +346,11 @@ func Upgrade(ctx context.Context, st *state.State, to string, prep *Prep) (*Undo
 }
 
 // Rollback goes back to the version before a failed upgrade: its compose file, .env, seed and
-// my.cnf, and for a controller its database as the backup holds it (a new version may have
-// changed the schema). After a move to a newer MySQL line, its data folder is moved aside
-// first, the old MySQL starts on a new one, and the database users other than root and the
-// app's user are made again from the file saved before the switch (a failure there is only a
-// warning).
+// my.cnf, and for a controller its config.yaml as it was before 7.11.0 (config.go) and its
+// database as the backup holds it (a new version may have changed the schema). After a move to
+// a newer MySQL line, its data folder is moved aside first, the old MySQL starts on a new one,
+// and the database users other than root and the app's user are made again from the file saved
+// before the switch (a failure there is only a warning).
 //
 // Args:
 //
@@ -362,6 +372,7 @@ func Rollback(ctx context.Context, st *state.State, undo *Undo) error {
 	if err := restorePrep(st, undo); err != nil {
 		return err
 	}
+	undo.Config.Restore(ctx, dataShell(system.Runtime(st.Runtime), filepath.Join(st.Dir, "data")))
 	if !agent(st.Role) && undo.Dump != "" {
 		// the newer MySQL may have upgraded the data, which the old one cannot start on: the
 		// data moved aside, the old MySQL starts on a new folder and the backup is loaded in it

@@ -32,12 +32,10 @@ The wizard asks early what to install: the whole application, or a part that joi
 | Role | What it is | Runs on |
 |---|---|---|
 | Controller | the web interface, its database and its own Runner | Docker, Podman, Kubernetes or native |
-| Runner | the component that runs the playbooks of a controller elsewhere, outbound or inbound | Docker, Podman, Kubernetes or native |
-| Builder | the component that builds the RTE images a controller defines and pushes them to a registry | Docker, Podman, Kubernetes or native |
+| Runner | runs the Controller's playbooks, outbound or inbound | Docker, Podman, Kubernetes or native |
+| Builder | builds the Ansible execution environments | Docker, Podman, Kubernetes or native |
 
 A Runner or a Builder asks the controller's address and joins by join token or approval; on Kubernetes, a chart mode.
-
-A Builder needs a controller at AnsibleForms 7.9.0 or later, where it is approved under Connections > Builders.
 
 ## Commands
 

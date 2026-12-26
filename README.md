@@ -56,11 +56,6 @@ Without a command it installs, and `ansibleforms-installer --help` lists every f
 | `uninstall` | remove the installation, keeping its data unless asked otherwise |
 | `version` | print the installer's version |
 
-## Existing installations
-
-Run `upgrade` or `install` on a server with an AnsibleForms installed by hand, by Helm or natively: the installer shows what it found,
-takes it over once you confirm and upgrades it in place, or says why it cannot.
-
 ## The AnsibleForms ecosystem
 
 The repositories that make up AnsibleForms:

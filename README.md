@@ -83,6 +83,21 @@ The installer's reference lives on [ansibleforms.com](https://ansibleforms.com),
 | [Kubernetes with Helm](https://ansibleforms.com/installation/kubernetes.html) | The Helm chart by hand, and its runner and builder modes |
 | [Release notes](https://ansibleforms.com/changelog.html) | Every AnsibleForms release, with its breaking changes |
 
+## The AnsibleForms ecosystem
+
+The repositories that make up AnsibleForms:
+
+| Repository | Description |
+| ---------- | ----------- |
+| [controller](https://github.com/ansibleforms/ansibleforms) | The Controller: self-service forms, Designer, REST API and jobs |
+| [installer](https://github.com/ansibleforms/installer) | Installs or upgrades a Controller, Runner or Builder in one command |
+| [docker](https://github.com/ansibleforms/docker) | Docker Compose setup for the Controller, with MySQL and samples |
+| [helm-charts](https://github.com/ansibleforms/helm-charts) | Helm chart for the Controller and its database on Kubernetes |
+| [runner](https://github.com/ansibleforms/runner) | The Runner: runs the Controller's playbooks and workflows in containers |
+| [builder](https://github.com/ansibleforms/builder) | The Builder: builds the Ansible execution environments |
+| [rte](https://github.com/ansibleforms/rte) | Ready-made Ansible execution environments (RTE): base, core and full |
+| [website](https://github.com/ansibleforms/website) | Source of the documentation at ansibleforms.com |
+
 ## Contributing
 
 Contributions are welcome. Start with these files:

@@ -61,26 +61,6 @@ Without a command it installs, and `ansibleforms-installer --help` lists every f
 Run `upgrade` or `install` on a server with an AnsibleForms installed by hand, by Helm or natively: the installer shows what it found,
 takes it over once you confirm and upgrades it in place, or says why it cannot.
 
-## Documentation
-
-The installer's reference lives on [ansibleforms.com](https://ansibleforms.com), with the rest of the AnsibleForms documentation:
-
-| Page | What it covers |
-|---|---|
-| [The installer](https://ansibleforms.com/installation/installer.html) | What it installs, the install script and the wizard's steps |
-| [Compose on Podman](https://ansibleforms.com/installation/installer.html#the-wizard) | Under Engine: compose through podman-compose, else Podman's socket, else podman-compose installed |
-| [A Runner](https://ansibleforms.com/installation/installer.html#a-runner) | The Runner role: outbound or inbound, its join and its certificate |
-| [A Builder](https://ansibleforms.com/installation/installer.html#a-builder) | The Builder role, on rootless Podman too, and a native Builder with BuildKit |
-| [Kubernetes](https://ansibleforms.com/installation/installer.html#kubernetes) | The three roles on Kubernetes, values files of your own and `AF_CHART` |
-| [Commands](https://ansibleforms.com/installation/installer.html#commands) | Every command, and where the installer keeps its state |
-| [Flags](https://ansibleforms.com/installation/installer.html#flags) | Every flag, and the question it answers |
-| [Unattended](https://ansibleforms.com/installation/installer.html#unattended) | Installing with `--yes` and the flags, with examples for each role |
-| [An existing installation](https://ansibleforms.com/installation/installer.html#an-existing-installation) | What it finds on a server, and when it takes it over |
-| [Upgrade](https://ansibleforms.com/installation/installer.html#upgrade) | The backup, the rollback and the files an upgrade brings up to date |
-| [Native install](https://ansibleforms.com/installation/native.html) | AnsibleForms as systemd services, without containers |
-| [Kubernetes with Helm](https://ansibleforms.com/installation/kubernetes.html) | The Helm chart by hand, and its runner and builder modes |
-| [Release notes](https://ansibleforms.com/changelog.html) | Every AnsibleForms release, with its breaking changes |
-
 ## The AnsibleForms ecosystem
 
 The repositories that make up AnsibleForms:

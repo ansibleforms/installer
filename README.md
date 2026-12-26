@@ -32,12 +32,10 @@ The wizard asks early what to install: the whole application, or a part that joi
 | Role | What it is | Runs on |
 |---|---|---|
 | Controller | the web interface, its database and its own Runner | Docker, Podman, Kubernetes or native |
-| Runner | the component that runs the playbooks of a controller elsewhere, outbound or inbound | Docker, Podman, Kubernetes or native |
-| Builder | the component that builds the RTE images a controller defines and pushes them to a registry | Docker, Podman, Kubernetes or native |
+| Runner | runs the Controller's playbooks, outbound or inbound | Docker, Podman, Kubernetes or native |
+| Builder | builds the Ansible execution environments | Docker, Podman, Kubernetes or native |
 
 A Runner or a Builder asks the controller's address and joins by join token or approval; on Kubernetes, a chart mode.
-
-A Builder needs a controller at AnsibleForms 7.9.0 or later, where it is approved under Connections > Builders.
 
 ## Commands
 
@@ -58,30 +56,20 @@ Without a command it installs, and `ansibleforms-installer --help` lists every f
 | `uninstall` | remove the installation, keeping its data unless asked otherwise |
 | `version` | print the installer's version |
 
-## Existing installations
+## The AnsibleForms ecosystem
 
-Run `upgrade` or `install` on a server with an AnsibleForms installed by hand, by Helm or natively: the installer shows what it found,
-takes it over once you confirm and upgrades it in place, or says why it cannot.
+The repositories that make up AnsibleForms:
 
-## Documentation
-
-The installer's reference lives on [ansibleforms.com](https://ansibleforms.com), with the rest of the AnsibleForms documentation:
-
-| Page | What it covers |
-|---|---|
-| [The installer](https://ansibleforms.com/installation/installer.html) | What it installs, the install script and the wizard's steps |
-| [Compose on Podman](https://ansibleforms.com/installation/installer.html#the-wizard) | Under Engine: compose through podman-compose, else Podman's socket, else podman-compose installed |
-| [A Runner](https://ansibleforms.com/installation/installer.html#a-runner) | The Runner role: outbound or inbound, its join and its certificate |
-| [A Builder](https://ansibleforms.com/installation/installer.html#a-builder) | The Builder role, on rootless Podman too, and a native Builder with BuildKit |
-| [Kubernetes](https://ansibleforms.com/installation/installer.html#kubernetes) | The three roles on Kubernetes, values files of your own and `AF_CHART` |
-| [Commands](https://ansibleforms.com/installation/installer.html#commands) | Every command, and where the installer keeps its state |
-| [Flags](https://ansibleforms.com/installation/installer.html#flags) | Every flag, and the question it answers |
-| [Unattended](https://ansibleforms.com/installation/installer.html#unattended) | Installing with `--yes` and the flags, with examples for each role |
-| [An existing installation](https://ansibleforms.com/installation/installer.html#an-existing-installation) | What it finds on a server, and when it takes it over |
-| [Upgrade](https://ansibleforms.com/installation/installer.html#upgrade) | The backup, the rollback and the files an upgrade brings up to date |
-| [Native install](https://ansibleforms.com/installation/native.html) | AnsibleForms as systemd services, without containers |
-| [Kubernetes with Helm](https://ansibleforms.com/installation/kubernetes.html) | The Helm chart by hand, and its runner and builder modes |
-| [Release notes](https://ansibleforms.com/changelog.html) | Every AnsibleForms release, with its breaking changes |
+| Repository | Description |
+| ---------- | ----------- |
+| [controller](https://github.com/ansibleforms/ansibleforms) | The Controller: self-service forms, Designer, REST API and jobs |
+| [installer](https://github.com/ansibleforms/installer) | Installs or upgrades a Controller, Runner or Builder in one command |
+| [docker](https://github.com/ansibleforms/docker) | Docker Compose setup for the Controller, with MySQL and samples |
+| [helm-charts](https://github.com/ansibleforms/helm-charts) | Helm chart for the Controller and its database on Kubernetes |
+| [runner](https://github.com/ansibleforms/runner) | The Runner: runs the Controller's playbooks and workflows in containers |
+| [builder](https://github.com/ansibleforms/builder) | The Builder: builds the Ansible execution environments |
+| [rte](https://github.com/ansibleforms/rte) | Ready-made Ansible execution environments (RTE): base, core and full |
+| [website](https://github.com/ansibleforms/website) | Source of the documentation at ansibleforms.com |
 
 ## Contributing
 

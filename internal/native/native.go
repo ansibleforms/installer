@@ -710,7 +710,6 @@ func rteEnv(l layout, https bool) []string {
 		"NODE_ENV=production",
 		tls,
 		"LOG_LEVEL=info",
-		"LOG_CONSOLE_LEVEL=info",
 		"HOME=" + l.home(),
 		"PATH=" + strings.Join([]string{filepath.Join(l.current(), "venv", "bin"), filepath.Join(l.current(), "node", "bin"), filepath.Join(l.current(), "bin"), "/usr/local/bin", "/usr/bin", "/bin"}, ":"),
 		"ANSIBLE_CONFIG=" + filepath.Join(l.data(), "ansible", "ansible.cfg"),
@@ -772,7 +771,6 @@ func writeController(ctx context.Context, l layout, o compose.Options) (*compose
 	app := []string{
 		"NODE_ENV=production",
 		"LOG_LEVEL=info",
-		"LOG_CONSOLE_LEVEL=info",
 		"HOME=" + l.home(),
 		"PATH=" + strings.Join([]string{filepath.Join(l.current(), "node", "bin"), filepath.Join(l.current(), "bin"), "/usr/local/bin", "/usr/bin", "/bin"}, ":"),
 		"PORT=" + strconv.Itoa(o.Port),

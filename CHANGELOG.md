@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 7.14.0
+
+AnsibleForms 7.14.0.
+
+### Changed
+
+- **Defaults to AnsibleForms 7.14.0**: `install` and `upgrade` go to it unless `--version` says
+  otherwise. See the [7.14.0 release notes](https://github.com/ansibleforms/ansibleforms/releases/tag/7.14.0).
+
 ### Fixed
 
 - **Moving a Runner of 7.2 sees that the new one is connected**: it waited 4 minutes and offered to go
